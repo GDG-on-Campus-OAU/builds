@@ -182,6 +182,6 @@ export const deadlinePreviewUrl = (slug: string) => `/api${regBase(slug)}/deadli
 /** Emails the countdown to everyone registered, or with `test` only to the person sending. */
 export function useSendDeadlineEmail(slug: string) {
   return useMutation({
-    mutationFn: (test: boolean) => api<{ sent: number }>(`${regBase(slug)}/deadline-email`, { method: "POST", body: JSON.stringify({ test }) }),
+    mutationFn: (test: boolean) => api<{ ok: true; sent: number }>(`${regBase(slug)}/deadline-email`, { method: "POST", body: JSON.stringify({ test }) }),
   });
 }

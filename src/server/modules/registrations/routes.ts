@@ -275,7 +275,7 @@ registrationRoutes.post("/deadline-email", requirePermission("email:send", event
       logEvent("registrations", "deadline email failed", { event: event.slug, test: true, status: err instanceof EmailSendError ? err.status : null }, "warn");
       return fail(c, 502, "server_error", "The test email didn't send. Try again in a minute.");
     }
-    return c.json({ sent: 1 });
+    return c.json({ ok: true, sent: 1 });
   }
 
   if (await deadlineEmailSentSince(db, event.id, new Date(now.getTime() - DEADLINE_EMAIL_COOLDOWN_MS))) {
@@ -296,5 +296,5 @@ registrationRoutes.post("/deadline-email", requirePermission("email:send", event
   }
   await writeAudit(db, { id: me.id, ip: clientIp(c) }, DEADLINE_EMAIL_ACTION, event.id, { type: "event", id: event.id }, { count: sent });
   logEvent("registrations", "deadline email sent", { event: event.slug, count: sent });
-  return c.json({ sent });
+  return c.json({ ok: true, sent });
 });
