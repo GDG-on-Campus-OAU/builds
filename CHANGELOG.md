@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Security
+- Removed malicious code that a stolen GitHub login hid in five scripts on 11 Dec 2026 (a long run of spaces, then an encoded payload run with `eval`). It never ran in CI or reached the live site. `pnpm check` now refuses hidden or obfuscated code (SEC-15).
+
 ### Fixed
 - Some phones showed "Couldn't read that image" for a real JPG screenshot and blocked registration. The browser now tries two more ways to open it, and a small PNG or JPG it still can't open is sent as it is for the server to check. Files with no type from some Android pickers are accepted by their bytes. JPGs are always re-encoded, which also drops photo location data.
 - The screenshot error no longer lands on top of the "I signed up" checkbox or leaves a gap above "Choose file".
