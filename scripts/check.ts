@@ -35,6 +35,12 @@ const moduleOf = (file: string) => /^src\/server\/modules\/([^/]+)\//.exec(file)
 
 const CODE_RULES: { applies: (file: string) => boolean; pattern: RegExp; rule: string; message: string }[] = [
   { applies: (f) => SOURCE.test(f), pattern: /\b(TODO|FIXME|XXX)\b/, rule: "CODE-5", message: "no TODOs in merged code; track the work in docs/ARCHITECTURE.md" },
+  {
+    applies: (f) => SERVER.test(f) && !TEST.test(f),
+    pattern: /\bc\.json\(\{(?!\s*ok\s*:)/,
+    rule: "ERR-1",
+    message: "every API reply starts with ok: the web app treats a reply without ok: true as a failure",
+  },
   { applies: (f) => SOURCE.test(f), pattern: /\bdebugger\b/, rule: "CODE-5", message: "remove the debugger statement" },
   { applies: (f) => SOURCE.test(f), pattern: /@ts-(ignore|nocheck)|:\s*any\b|as any\b/, rule: "CODE-6", message: "don't silence the type checker" },
   { applies: (f) => SOURCE.test(f) && !TEST.test(f), pattern: /console\.log\(/, rule: "ERR-3", message: "use logEvent or logServerError from src/server/lib/log.ts" },

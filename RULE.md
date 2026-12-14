@@ -37,7 +37,7 @@ The rules for everyone who works on GDG Builds: people and coding agents alike. 
 
 ## ERR: Errors and logs
 
-- **ERR-1** Every API error is `{ ok: false, error, message }` built with `fail()` from `src/server/lib/http.ts`. Unhandled errors are masked by `maskUnhandledError`.
+- **ERR-1** Every API error is `{ ok: false, error, message }` built with `fail()` from `src/server/lib/http.ts`, and every success reply is `{ ok: true, ... }`: the web app treats anything else as a failure. `pnpm check` enforces it. Unhandled errors are masked by `maskUnhandledError`.
 - **ERR-2** Never swallow a failure silently. Handle it or let it reach the masker.
 - **ERR-3** Server logs go through `logEvent` and `logServerError` (`src/server/lib/log.ts`): one JSON line, no error messages, no emails, no tokens. `pnpm check` blocks `console.*` elsewhere on the server.
 

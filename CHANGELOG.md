@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixed
+- The Deadline email buttons said "Something went wrong" even when the email had gone out: the reply was missing `ok: true`. `pnpm check` now catches a reply without it.
+
 ### Added
 - Deadline email with a live countdown. Super admins send it from the admin page (Preview, Send me a test, then Send). It greets each person by name, shows a ticking Days, Hours, Minutes, Seconds clock to the submission deadline, then the deadline in Lagos time and a Submit button. It can go out once every 12 hours.
 - The countdown is a public image at `/api/events/<slug>/countdown.gif`, drawn by the Worker with no new packages: one minute of ticking per open, never cached, readable on retina screens. Options: `w`, `scale`, `theme=dark`, `labels=0`, `sep=0`, `expired=closed` and colours. After the deadline it shows zeros or "SUBMISSIONS CLOSED".
