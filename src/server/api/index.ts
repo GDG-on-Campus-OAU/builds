@@ -34,6 +34,7 @@ const PUBLIC_ROUTES: ReadonlyArray<{ method: string; path: RegExp }> = [
   { method: "*", path: /^\/api\/auth(\/|$)/ },
   { method: "GET", path: /^\/api\/events(\/[^/]+)?\/?$/ },
   { method: "GET", path: /^\/api\/events\/[^/]+\/registration\/stats$/ },
+  { method: "GET", path: /^\/api\/events\/[^/]+\/countdown\.gif$/ },
 ];
 
 export function isPublicRoute(method: string, path: string): boolean {
@@ -41,12 +42,25 @@ export function isPublicRoute(method: string, path: string): boolean {
 }
 
 /** Public reads that never look at who is asking, so they skip the session lookup (one less D1 query). */
-const SESSIONLESS: ReadonlyArray<RegExp> = [/^\/api\/health$/, /^\/api\/events\/?$/, /^\/api\/events\/[^/]+\/registration\/stats$/];
+const SESSIONLESS: ReadonlyArray<RegExp> = [
+  /^\/api\/health$/,
+  /^\/api\/events\/?$/,
+  /^\/api\/events\/[^/]+\/registration\/stats$/,
+  /^\/api\/events\/[^/]+\/countdown\.gif$/,
+];
 
 export const api = new Hono<AppEnv>().basePath("/api");
 
 api.use("*", requestId);
 api.use("*", timing);
+/**
+ * The countdown image is shown inside emails, on other sites, so it may be loaded cross-origin. Registered before
+ * secureHeaders so it runs after it on the way out and replaces its same-origin default for this one public image.
+ */
+api.use("/events/:slug/countdown.gif", async (c, next) => {
+  await next();
+  c.res.headers.set("Cross-Origin-Resource-Policy", "cross-origin");
+});
 api.use("*", secureHeaders());
 /** API answers are private by default. A route that is safe to cache says so itself. */
 api.use("*", async (c, next) => {

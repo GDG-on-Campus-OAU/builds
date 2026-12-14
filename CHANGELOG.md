@@ -2,7 +2,12 @@
 
 ## Unreleased
 
+### Added
+- Deadline email with a live countdown. Super admins send it from the admin page (Preview, Send me a test, then Send). It greets each person by name, shows a ticking Days, Hours, Minutes, Seconds clock to the submission deadline, then the deadline in Lagos time and a Submit button. It can go out once every 12 hours.
+- The countdown is a public image at `/api/events/<slug>/countdown.gif`, drawn by the Worker with no new packages: one minute of ticking per open, never cached, readable on retina screens. Options: `w`, `scale`, `theme=dark`, `labels=0`, `sep=0`, `expired=closed` and colours. After the deadline it shows zeros or "SUBMISSIONS CLOSED".
+
 ### Security
+- Tests could pick up a real Resend key from `.dev.vars` and send real email. They now run with email off, and `pnpm check` keeps it that way.
 - Removed malicious code that a stolen GitHub login hid in five scripts on 11 Dec 2026 (a long run of spaces, then an encoded payload run with `eval`). It never ran in CI or reached the live site. `pnpm check` now refuses hidden or obfuscated code (SEC-15).
 
 ### Fixed

@@ -1,8 +1,9 @@
-import { and, asc, count, eq, ne, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, ne, sql } from "drizzle-orm";
 import type { Db } from "../../db";
 import type { InvitePreview, MyRegistration, ParticipantRow, RegisterInput, RegistrationStats } from "../../../shared/registrations";
 import { user } from "../auth/schema";
 import type { SessionUser } from "../auth/session";
+import { auditLog } from "../access/schema";
 import { auditEntryIfChanged, type Actor } from "../access/service";
 import type { events } from "../events/schema";
 import { proofKey, proofKeyFor, proofVersionOf, putProof, type ProofFile } from "./proofs";
@@ -474,4 +475,28 @@ export async function exportCsv(db: Db, event: Event): Promise<string> {
       .join(","),
   );
   return [header.join(","), ...lines].join("\r\n");
+}
+
+/** Everyone registered for an event, oldest first, so batches come out the same on a retry. */
+export async function deadlineRecipients(db: Db, eventId: string): Promise<Array<{ name: string; email: string }>> {
+  return db
+    .select({ name: participants.fullName, email: user.email })
+    .from(participants)
+    .innerJoin(user, eq(user.id, participants.userId))
+    .where(eq(participants.eventId, eventId))
+    .orderBy(asc(participants.createdAt), asc(participants.id));
+}
+
+export const DEADLINE_EMAIL_ACTION = "email.deadline";
+/** One send per event in this window, so a double click or a second admin can't email everyone twice. */
+export const DEADLINE_EMAIL_COOLDOWN_MS = 12 * 3_600_000;
+
+export async function deadlineEmailSentSince(db: Db, eventId: string, since: Date): Promise<boolean> {
+  const row = await db
+    .select({ id: auditLog.id })
+    .from(auditLog)
+    .where(and(eq(auditLog.scope, eventId), eq(auditLog.action, DEADLINE_EMAIL_ACTION), gt(auditLog.createdAt, since)))
+    .limit(1)
+    .get();
+  return Boolean(row);
 }

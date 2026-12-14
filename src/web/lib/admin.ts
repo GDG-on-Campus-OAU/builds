@@ -175,3 +175,13 @@ export const exportZipUrl = (slug: string, scope: "submitted" | "all" = "all") =
   `/api${subBase(slug)}/export.zip?scope=${scope}`;
 export const adminSubmissionScreenshotUrl = (slug: string, id: string, cacheKey?: string) =>
   `/api${subBase(slug)}/${encodeURIComponent(id)}/screenshot${cacheKey ? `?v=${encodeURIComponent(cacheKey)}` : ""}`;
+
+/** The deadline email as this admin would get it, in a new tab. */
+export const deadlinePreviewUrl = (slug: string) => `/api${regBase(slug)}/deadline-email/preview`;
+
+/** Emails the countdown to everyone registered, or with `test` only to the person sending. */
+export function useSendDeadlineEmail(slug: string) {
+  return useMutation({
+    mutationFn: (test: boolean) => api<{ sent: number }>(`${regBase(slug)}/deadline-email`, { method: "POST", body: JSON.stringify({ test }) }),
+  });
+}

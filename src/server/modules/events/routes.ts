@@ -2,7 +2,9 @@ import { Hono, type Context } from "hono";
 import { createEventSchema, replaceTracksSchema, updateEventSchema } from "../../../shared/events";
 import { getDb } from "../../db";
 import type { AppEnv } from "../../env";
+import { countdownOptions, renderCountdown } from "../../lib/countdown";
 import { fail, readJson } from "../../lib/http";
+import { logEvent } from "../../lib/log";
 import { clientIp, requirePermission } from "../access/middleware";
 import { createEvent, currentEventSlug, findEventBySlug, getEventDetail, listPublicEvents, replaceTracks, updateEvent } from "./service";
 
@@ -83,4 +85,30 @@ eventRoutes.put("/:slug/tracks", requirePermission("event:edit", eventScope), as
   if (!input) return fail(c, 400, "invalid_input", "Check the tracks and try again.");
   await replaceTracks(getDb(c.env), actorOf(c), c.get("eventId")!, input.tracks);
   return c.json({ ok: true });
+});
+
+/**
+ * The submission countdown as an animated GIF, for emails. Public: it shows only the event's own deadline.
+ * Never cached anywhere (browsers, email image proxies, Cloudflare), so each open shows the time left right then.
+ * Options (all optional): w (240-640), scale (1-3), theme=dark, labels=0, sep=0, expired=closed, bg/box/ink/accent=RRGGBB.
+ */
+eventRoutes.get("/:slug/countdown.gif", async (c) => {
+  const event = await visibleEventForRequest(c);
+  if (!event?.endsAt) return fail(c, 404, "not_found", "We couldn't find that event.");
+  const options = countdownOptions((name) => c.req.query(name));
+  const started = performance.now();
+  const { gif } = renderCountdown(event.endsAt.getTime(), Date.now(), options);
+  logEvent("events", "countdown drawn", { event: event.slug, ms: Math.round(performance.now() - started), bytes: gif.length });
+  return new Response(gif, {
+    status: 200,
+    headers: {
+      "Content-Type": "image/gif",
+      "Content-Length": String(gif.length),
+      "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0, private",
+      "CDN-Cache-Control": "no-store",
+      Pragma: "no-cache",
+      Expires: "Thu, 01 Jan 1970 00:00:00 GMT",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
 });
