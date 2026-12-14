@@ -88,6 +88,8 @@ pnpm email:registered builders-jam-2026 --remote
 pnpm email:registered builders-jam-2026 --remote --send
 ```
 
+**Deadline email.** On the admin page a super admin clicks **Deadline email**: Preview opens it in a tab, Send me a test emails only them, and Send emails everyone registered. It holds a live countdown image (`/api/events/<slug>/countdown.gif`), drawn on each open and never cached, so it shows the time left whenever someone opens it. It can go out once every 12 hours per event. Gmail and some other apps keep a copy of images, so a reader there may see the time from when they first opened it.
+
 ## 4. Each deploy (from `main` only)
 
 Cloudflare Workers Builds deploys the `builds` worker on every merge to `main` of `GDG-on-Campus-OAU/builds`. A pull request shows a "Workers Builds" check when the connection works. If the repository moves or that check stops showing, reconnect it in the dashboard: Workers & Pages, `builds`, Settings, Build.

@@ -106,6 +106,11 @@ for (const file of files) {
   });
 }
 
+/** SEC-14: Wrangler loads .dev.vars into tests too, so the test config must blank the mail key or tests send real email. */
+if (!/RESEND_API_KEY:\s*""/.test(readFileSync("vitest.config.ts", "utf8"))) {
+  findings.push({ file: "vitest.config.ts", rule: "SEC-14", message: 'set RESEND_API_KEY: "" in the test bindings so tests never send real email' });
+}
+
 if (findings.length > 0) {
   for (const f of findings) console.error(`${f.file}${f.line ? `:${f.line}` : ""}  [${f.rule}] ${f.message}`);
   console.error(`\n${findings.length} problem${findings.length === 1 ? "" : "s"}. See RULE.md.`);

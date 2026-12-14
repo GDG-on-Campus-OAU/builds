@@ -1,6 +1,6 @@
 import { escapeHtml, type EmailMessage } from "../../lib/email";
 
-/** Emails people get about their registration: the welcome email, and the one sent when a screenshot is rejected. */
+/** Emails people get about their registration: the welcome email, the rejected-screenshot email and the deadline countdown. */
 
 type Person = { name: string; email: string };
 
@@ -50,13 +50,19 @@ function render(o: {
   imageUrl: string | null;
   imageAlt: string;
   paras: Para[];
+  /** A picture shown right after the first paragraph (the greeting), with a short line under it. */
+  figure?: { src: string; alt: string; width: number; caption: string };
   button: { label: string; href: string };
   footer: string;
 }): { html: string; text: string } {
   const image = o.imageUrl
     ? `<tr><td><img src="${escapeHtml(o.imageUrl)}" width="560" alt="${escapeHtml(o.imageAlt)}" style="display:block;width:100%;max-width:560px;height:auto;border:0;border-bottom:2px solid ${INK};"></td></tr>`
     : "";
-  const paras = o.paras.map((p) => `<p style="margin:0 0 16px;">${paraHtml(p)}</p>`).join("");
+  const figure = o.figure
+    ? `<p style="margin:0 0 6px;"><img src="${escapeHtml(o.figure.src)}" width="${o.figure.width}" alt="${escapeHtml(o.figure.alt)}" style="display:block;width:100%;max-width:${o.figure.width}px;height:auto;border:0;"></p>` +
+      `<p style="margin:0 0 20px;font-size:13px;color:${MUTED};">${escapeHtml(o.figure.caption)}</p>`
+    : "";
+  const paras = o.paras.map((p, i) => `<p style="margin:0 0 16px;">${paraHtml(p)}</p>${i === 0 ? figure : ""}`).join("");
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(o.subject)}</title></head>
 <body style="margin:0;padding:0;background:#f0f0f0;">
@@ -73,7 +79,9 @@ ${paras}
 </table>
 </td></tr></table>
 </body></html>`;
-  const text = [...o.paras.map(paraText), `${o.button.label}: ${o.button.href}`, "", o.footer].join("\n\n");
+  const lines = o.paras.map(paraText);
+  if (o.figure) lines.splice(1, 0, `${o.figure.alt}. ${o.figure.caption}`);
+  const text = [...lines, `${o.button.label}: ${o.button.href}`, "", o.footer].join("\n\n");
   return { html, text };
 }
 
@@ -165,4 +173,60 @@ export function proofRejectedEmails(input: ProofRejectedInput): EmailMessage[] {
     messages.push({ to: mate.email, subject, ...forMate });
   }
   return messages;
+}
+
+export type DeadlineInput = EmailEvent & {
+  slug: string;
+  /** When submissions close. */
+  deadline: Date;
+  /** When the email is sent, for the subject line and the text version. */
+  now: Date;
+  person: Person;
+};
+
+/** Width the countdown is drawn at: the email's 560px card minus its 28px side padding. */
+export const COUNTDOWN_EMAIL_WIDTH = 500;
+const DEADLINE_FORMAT = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Africa/Lagos",
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+});
+
+/** "33 hours", "1 hour", "less than an hour": the time left when the email goes out. */
+function hoursLeft(deadline: Date, now: Date): string {
+  const hours = Math.floor((deadline.getTime() - now.getTime()) / 3_600_000);
+  if (hours < 1) return "Less than an hour";
+  return hours === 1 ? "1 hour" : `${hours} hours`;
+}
+
+/** The deadline reminder: a live countdown image, then a nudge to submit before the clock runs out. */
+export function deadlineEmail(input: DeadlineInput): EmailMessage {
+  const site = input.siteUrl.replace(/\/+$/, "");
+  const left = hoursLeft(input.deadline, input.now);
+  const subject = `${left} left to submit to ${input.eventName}`;
+  const when = DEADLINE_FORMAT.format(input.deadline).replace(" at ", ", ");
+  const { html, text } = render({
+    subject,
+    imageUrl: input.imageUrl,
+    imageAlt: input.eventName,
+    footer: `${input.hostName} · ${input.eventName}`,
+    figure: {
+      src: `${site}/api/events/${encodeURIComponent(input.slug)}/countdown.gif?w=${COUNTDOWN_EMAIL_WIDTH}`,
+      alt: `${left} left to submit`,
+      width: COUNTDOWN_EMAIL_WIDTH,
+      caption: `Submissions close ${when} (Lagos time).`,
+    },
+    paras: [
+      { text: `Hello ${firstName(input.person.name)},` },
+      { text: `That's how much time is left to submit your project for ${input.eventName}. Submit before it runs out so you stand a chance to win the cash prizes.` },
+      { text: "There won't be a grace period. When the clock hits zero, submissions close." },
+      { text: `Much love from ${input.hostName} 🥹` },
+    ],
+    button: { label: "Submit your project", href: `${site}/submit` },
+  });
+  return { to: input.person.email, subject, html, text };
 }

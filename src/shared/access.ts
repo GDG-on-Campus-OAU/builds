@@ -13,6 +13,7 @@ export const PERMISSIONS = {
   "role:grant_admin": "Make people super admins",
   "project:score": "Score projects as a judge",
   "audit:read": "Read the audit log",
+  "email:send": "Email everyone registered for an event",
 } as const;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -34,6 +35,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "role:grant",
     "role:grant_admin",
     "audit:read",
+    "email:send",
   ],
   organizer: ["event:edit", "registration:read", "registration:export", "proof:review", "role:grant", "audit:read"],
   judge: ["project:score"],

@@ -14,6 +14,9 @@ export default defineConfig({
           BETTER_AUTH_SECRET: "vitest-throwaway-secret-not-used-outside-tests",
           GOOGLE_CLIENT_ID: "vitest-client-id",
           GOOGLE_CLIENT_SECRET: "vitest-client-secret",
+          // Wrangler also loads .dev.vars, which may hold a real Resend key. Tests must never send real email.
+          RESEND_API_KEY: "",
+          EMAIL_FROM: "",
         },
       },
     })),

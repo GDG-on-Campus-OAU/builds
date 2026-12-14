@@ -4,6 +4,7 @@ import {
   Cancel01Icon,
   Download04Icon,
   LockIcon,
+  Mail01Icon,
   Search01Icon,
   Tick02Icon,
   UserAdd01Icon,
@@ -19,6 +20,7 @@ import { GoogleG } from "../components/GoogleG";
 import { Icon } from "../components/Icon";
 import {
   adminSubmissionScreenshotUrl,
+  deadlinePreviewUrl,
   exportUrl,
   exportZipUrl,
   proofUrl,
@@ -28,6 +30,7 @@ import {
   useReviewProof,
   useRevokePendingStaff,
   useRevokeStaff,
+  useSendDeadlineEmail,
   useSheetsStatus,
   useStaff,
   type PendingStaffMember,
@@ -909,6 +912,68 @@ function AdminsManager({ event }: { event: EventDetail }) {
   );
 }
 
+/** Super admins send the countdown email to everyone registered, after a preview or a test to themselves. */
+function DeadlineEmailButton({ event, participants }: { event: EventDetail; participants: number }) {
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const send = useSendDeadlineEmail(event.slug);
+  if (!event.endsAt) return null;
+
+  async function run(test: boolean) {
+    setNote(null);
+    try {
+      const result = await send.mutateAsync(test);
+      setNote({ ok: true, text: test ? "Test sent. Check your inbox." : `Sent to ${result.sent} people.` });
+    } catch (err) {
+      setNote({ ok: false, text: safeErrorMessage(err) });
+    }
+  }
+
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className="btn-quiet">
+        <Icon icon={Mail01Icon} size={17} />
+        Deadline email
+      </button>
+      {note && !open ? (
+        <p role="status" className={`w-full text-sm font-medium sm:w-auto ${note.ok ? "text-ok" : "text-bad"}`}>
+          {note.text}
+        </p>
+      ) : null}
+      <ConfirmDialog
+        open={open}
+        title="Send the deadline email?"
+        description={`All ${participants} people registered get a live countdown to the deadline and a link to submit. It can go out once every 12 hours.`}
+        confirmLabel={`Send to ${participants}`}
+        cancelLabel="Not yet"
+        busyLabel="Sending…"
+        busy={send.isPending}
+        onClose={() => setOpen(false)}
+        onConfirm={() => run(false)}
+      >
+        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm font-bold">
+          <a href={deadlinePreviewUrl(event.slug)} target="_blank" rel="noopener noreferrer" className="text-link underline-offset-2 hover:underline">
+            Preview
+          </a>
+          <button
+            type="button"
+            disabled={send.isPending}
+            onClick={() => void run(true)}
+            className="cursor-pointer text-link underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            Send me a test
+          </button>
+        </div>
+        {note && open ? (
+          <p role="status" className={`mt-3 text-sm font-medium ${note.ok ? "text-ok" : "text-bad"}`}>
+            {note.text}
+          </p>
+        ) : null}
+      </ConfirmDialog>
+    </>
+  );
+}
+
 export function Review() {
   const { data: event, isPending: eventPending, error: eventError } = useCurrentEvent();
   const { data: me, isPending: mePending } = useMe();
@@ -971,6 +1036,7 @@ export function Review() {
               <Icon icon={ArrowUpRight01Icon} size={16} />
             </a>
           ) : null}
+          {hasPermission(me, "email:send") ? <DeadlineEmailButton event={event} participants={stats?.participants ?? 0} /> : null}
           {isSuperAdmin ? (
             <DownloadZipMenu slug={event.slug} submittedCount={stats?.submittedTeams ?? 0} totalCount={stats?.teams ?? 0} />
           ) : (

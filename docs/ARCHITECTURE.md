@@ -47,7 +47,7 @@ Each business area is a folder in `src/server/modules/` that owns its tables, ru
 - **Signed-in person:** submit projects, vote (rules come with the `votes` module).
 - **Judge** (per event): score projects.
 - **Organizer** (per event): change the event, see and export registrations, review signup screenshots, add judges and organizers, read the audit log.
-- **Super admin** (global): everything an organizer can do on every event, create events, and add super admins.
+- **Super admin** (global): everything an organizer can do on every event, create events, add super admins, and email everyone registered (the deadline email).
 
 Permissions are listed once in `src/shared/access.ts`. Roles are rows in `user_roles` with a scope of `global` or an event id. Routes ask `requirePermission("proof:review", eventScope)`; the access module never imports events (the API entry passes it the slug lookup). The audit log is append-only. The first super admin is added with `pnpm role:grant`, everyone after from the app.
 

@@ -1,11 +1,13 @@
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Icon } from "./Icon";
 
 export type ConfirmDialogProps = {
   open: boolean;
   title: string;
   description?: string;
+  /** Extra content under the description, like links to check something first. */
+  children?: ReactNode;
   confirmLabel: string;
   cancelLabel?: string;
   busyLabel?: string;
@@ -19,6 +21,7 @@ export function ConfirmDialog({
   open,
   title,
   description,
+  children,
   confirmLabel,
   cancelLabel = "No",
   busyLabel = "Working…",
@@ -81,6 +84,7 @@ export function ConfirmDialog({
           </button>
         </div>
         {description ? <p className="mt-2 text-sm font-medium text-ink-muted">{description}</p> : null}
+        {children}
         <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
           <button type="button" disabled={busy} onClick={onClose} className="btn-quiet w-full sm:w-auto">
             {cancelLabel}
