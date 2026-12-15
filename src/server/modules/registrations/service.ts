@@ -1,3 +1,4 @@
+import type { BulkEmail } from "../../../shared/registrations";
 import { and, asc, count, eq, gt, ne, sql } from "drizzle-orm";
 import type { Db } from "../../db";
 import type { InvitePreview, MyRegistration, ParticipantRow, RegisterInput, RegistrationStats } from "../../../shared/registrations";
@@ -498,7 +499,7 @@ export async function deadlineRecipients(db: Db, eventId: string): Promise<Array
 
 export const DEADLINE_EMAIL_ACTION = "email.deadline";
 /** Audit action per bulk email, so each kind has its own 12-hour window. */
-export const bulkEmailAction = (kind: "deadline" | "cheer") => (kind === "deadline" ? DEADLINE_EMAIL_ACTION : "email.cheer");
+export const bulkEmailAction = (kind: BulkEmail) => (kind === "deadline" ? DEADLINE_EMAIL_ACTION : `email.${kind}`);
 /** One send per event in this window, so a double click or a second admin can't email everyone twice. */
 export const DEADLINE_EMAIL_COOLDOWN_MS = 12 * 3_600_000;
 

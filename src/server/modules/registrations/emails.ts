@@ -302,3 +302,37 @@ export function cheerEmail(input: CheerInput): EmailMessage {
   });
   return { to: input.person.email, subject, html, text };
 }
+
+/** "See you at the Community Hangout on Saturday 19 December: hangout.gdgoau.com", from the winners schedule item. */
+function hangoutPara(w: NonNullable<CheerInput["winners"]>): Para {
+  const place = /^winners announced at (.+)$/i.exec(w.title)?.[1] ?? w.title;
+  const first = `See you at ${place} on ${DAY_FORMAT.format(w.at)}`;
+  if (!w.url) return { text: `${first}.` };
+  const label = new URL(w.url).host;
+  return { text: `${first}: ${label}`, link: { label, href: w.url } };
+}
+
+/** The last-day email, in Pidgin: a draft does not submit itself, so finish and press Submit before the countdown ends. */
+export function lastDayEmail(input: CheerInput): EmailMessage {
+  const site = input.siteUrl.replace(/\/+$/, "");
+  const left = hoursLeft(input.deadline, input.now);
+  const subject = `${left} left. Your draft won't submit itself`;
+  const { html, text } = render({
+    subject,
+    imageUrl: input.imageUrl,
+    imageAlt: input.eventName,
+    footer: `${input.hostName} · ${input.eventName}`,
+    figure: countdownFigure(input, site, left),
+    paras: [
+      { text: `Hello ${firstName(input.person.name)},` },
+      { text: "Omo, all my baddest devs! Na today be the day." },
+      { text: "Quick reminder: your draft will not submit itself. When time reach, any project wey still dey draft go just stay there, and the judges no go see am." },
+      { text: "So start wrapping up now. Fill in everything, then press Submit. Once your team submits, you're in.", bold: "Submit" },
+      { text: "No wait till 11:58 pm o. Network fit do anyhow." },
+      ...(input.winners ? [hangoutPara(input.winners)] : []),
+      { text: `Much love from ${input.hostName} 🥹` },
+    ],
+    button: { label: "Submit your project", href: `${site}/submit` },
+  });
+  return { to: input.person.email, subject, html, text };
+}

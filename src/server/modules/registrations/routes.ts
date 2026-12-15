@@ -12,7 +12,7 @@ import { requireUser } from "../auth/middleware";
 import { eventScope, visibleEventForRequest } from "../events/routes";
 import { runInBackground } from "../../lib/background";
 import { EmailSendError, isEmailConfigured, MAX_BATCH, sendEmails } from "../../lib/email";
-import { cheerEmail, deadlineEmail, proofRejectedEmails, registeredEmail, registeredEmailKey, type EmailEvent } from "./emails";
+import { cheerEmail, deadlineEmail, lastDayEmail, proofRejectedEmails, registeredEmail, registeredEmailKey, type EmailEvent } from "./emails";
 import {
   createTeam,
   bulkEmailAction,
@@ -240,17 +240,18 @@ registrationRoutes.post("/proofs/:participantId/review", requirePermission("proo
 
 type EventRow = NonNullable<Awaited<ReturnType<typeof loadEvent>>>;
 
-/** Builds one bulk email for a person: the deadline countdown, or the keep-building nudge. */
+/** Builds one bulk email for a person: the deadline countdown, the keep-building nudge or the last-day reminder. */
 function bulkMessage(c: Context<AppEnv>, event: EventRow & { endsAt: Date }, kind: BulkEmail, now: Date) {
   const base = { ...emailEvent(c, event), slug: event.slug, deadline: event.endsAt, now };
   if (kind === "deadline") return (person: { name: string; email: string }) => deadlineEmail({ ...base, person });
   const item = event.content.schedule.find((s) => /winner/i.test(s.title));
   const winners = item ? { title: item.title, at: new Date(item.at), url: item.url } : null;
   const partnerName = event.partnerSignup?.name ?? null;
-  return (person: { name: string; email: string }) => cheerEmail({ ...base, partnerName, winners, person });
+  const build = kind === "lastday" ? lastDayEmail : cheerEmail;
+  return (person: { name: string; email: string }) => build({ ...base, partnerName, winners, person });
 }
 
-/** A bulk email as the person asking would get it, to check it before sending. `?kind=cheer` for the nudge. */
+/** A bulk email as the person asking would get it, to check it before sending. `?kind=cheer` for the nudge, `?kind=lastday` for the last-day reminder. */
 registrationRoutes.get("/deadline-email/preview", requirePermission("email:send", eventScope), async (c) => {
   const event = await loadEvent(c);
   if (!event) return fail(c, 404, "not_found", NO_EVENT);

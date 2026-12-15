@@ -915,6 +915,7 @@ function AdminsManager({ event }: { event: EventDetail }) {
 const BULK_EMAIL_COPY: Record<BulkEmail, { label: string; title: string; about: string }> = {
   deadline: { label: "Deadline", title: "Send the deadline email?", about: "a live countdown to the deadline and a link to submit" },
   cheer: { label: "Keep building", title: "Send the keep-building email?", about: "the countdown, quick tips and when winners are announced" },
+  lastday: { label: "Last day", title: "Send the last-day email?", about: "the countdown and a reminder that drafts don't submit themselves" },
 };
 
 /** Super admins email everyone registered (the deadline countdown or the keep-building nudge), after a preview or a test. */

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- Last day email, a third option in Email everyone: the countdown and a reminder in Pidgin that a draft does not submit itself, plus the hangout link. It goes only to people whose team hasn't submitted, with its own 12-hour window.
+
 ### Fixed
 - Long project answers with line breaks no longer fail on submit. Browsers send each line break as two characters, so an answer under 1000 on screen arrived as over 1000. Line breaks now count as one.
 - Submission errors say which field is wrong and why (for example "Your project link must be a full link that starts with https://"), instead of "Check your project details and links". The form checks this before sending, the three answers show a live count, and the logs record which field failed (the field name only).
