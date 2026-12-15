@@ -87,13 +87,18 @@ describe("deadline email", () => {
       now: new Date(deadline.getTime() - 40 * 3_600_000),
       person: { name: "Ada Obi", email: "ada@example.com" },
     };
-    const message = cheerEmail({ ...base, partnerName: "Novac", winners: { title: "Winners Announced at the Community Hangout", at: new Date("2026-12-19T09:00:00Z") } });
+    const message = cheerEmail({ ...base, partnerName: "Novac", winners: { title: "Winners Announced at the Community Hangout", at: new Date("2026-12-19T09:00:00Z"), url: "https://hangout.example.com" } });
     expect(message.subject).toBe("40 hours left. Keep building!");
     expect(message.html).toContain("Hello Ada,");
     expect(message.html).toContain("countdown.gif?w=500");
     expect(message.html).toContain("<strong>Wednesday 16 December, 11:59");
     expect(message.html).toContain("<li style=\"margin:0 0 4px;\">Run one Novac sandbox payment in your demo.</li>");
-    expect(message.html).toContain("Winners Announced at the Community Hangout: Saturday 19 December.");
+    expect(message.html).toContain("Winners will be announced at the Community Hangout on Saturday 19 December.");
+    expect(message.html).toContain(`get ready for the Community Hangout and celebrate together: <a href="https://hangout.example.com"`);
+    expect(message.text).toContain("(https://hangout.example.com)");
+
+    const noLink = cheerEmail({ ...base, partnerName: "Novac", winners: { title: "Prize night", at: new Date("2026-12-19T09:00:00Z"), url: null } });
+    expect(noLink.html).toContain("Prize night: Saturday 19 December. Come celebrate with us, whether you win or not.");
     expect(message.text).toContain("- Test your live link on your phone.");
 
     const plain = cheerEmail({ ...base, partnerName: null, winners: null });

@@ -245,7 +245,7 @@ function bulkMessage(c: Context<AppEnv>, event: EventRow & { endsAt: Date }, kin
   const base = { ...emailEvent(c, event), slug: event.slug, deadline: event.endsAt, now };
   if (kind === "deadline") return (person: { name: string; email: string }) => deadlineEmail({ ...base, person });
   const item = event.content.schedule.find((s) => /winner/i.test(s.title));
-  const winners = item ? { title: item.title, at: new Date(item.at) } : null;
+  const winners = item ? { title: item.title, at: new Date(item.at), url: item.url } : null;
   const partnerName = event.partnerSignup?.name ?? null;
   return (person: { name: string; email: string }) => cheerEmail({ ...base, partnerName, winners, person });
 }

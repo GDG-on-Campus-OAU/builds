@@ -52,7 +52,16 @@ export const eventContentSchema = z.object({
     .max(10)
     .default([]),
   schedule: z
-    .array(z.object({ title: z.string().trim().min(1).max(80), at: z.iso.datetime(), endsAt: z.iso.datetime().nullable().default(null), description: z.string().trim().max(280).default("") }))
+    .array(
+      z.object({
+        title: z.string().trim().min(1).max(80),
+        at: z.iso.datetime(),
+        endsAt: z.iso.datetime().nullable().default(null),
+        description: z.string().trim().max(280).default(""),
+        /** An optional page for this item, like the hangout's own site. Emails link to it. */
+        url: httpsUrl.nullable().default(null),
+      }),
+    )
     .max(30)
     .default([]),
   sponsors: z
