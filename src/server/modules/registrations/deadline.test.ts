@@ -7,7 +7,7 @@ import { writeAudit } from "../access/service";
 import { session } from "../auth/schema";
 import type { SubmissionInput } from "../../../shared/projects";
 import { upsertSubmission } from "../projects/service";
-import { cheerEmail, deadlineEmail } from "./emails";
+import { cheerEmail, deadlineEmail, lastDayEmail } from "./emails";
 import { bulkEmailAction, createTeam, DEADLINE_EMAIL_ACTION, deadlineEmailSentSince, deadlineRecipients, getMyRegistration, joinTeam, register } from "./service";
 
 const ORIGIN = "http://localhost:5173";
@@ -73,6 +73,26 @@ describe("deadline email", () => {
     expect(message.html).not.toContain("<b>");
     expect(message.text).toContain("33 hours left to submit");
     expect(message.text).toContain("grace period");
+  });
+
+  it("has a last-day version that says drafts don't submit themselves", () => {
+    const deadline = new Date("2026-12-16T22:59:00Z");
+    const base = {
+      siteUrl: "https://build.example.com",
+      eventName: "Builder Jam",
+      hostName: "GDG on Campus OAU",
+      imageUrl: null,
+      slug: "builders-jam-2026",
+      deadline,
+      now: new Date(deadline.getTime() - 15 * 3_600_000),
+      person: { name: "Ada Obi", email: "ada@example.com" },
+    };
+    const message = lastDayEmail({ ...base, partnerName: "Novac", winners: { title: "Winners Announced at the Community Hangout", at: new Date("2026-12-19T09:00:00Z"), url: "https://hangout.example.com" } });
+    expect(message.subject).toBe("15 hours left. Your draft won't submit itself");
+    expect(message.html).toContain("countdown.gif");
+    expect(message.text).toContain("your draft will not submit itself");
+    expect(message.html).toContain("press <strong>Submit</strong>");
+    expect(message.html).toContain(`See you at the Community Hangout on Saturday 19 December: <a href="https://hangout.example.com"`);
   });
 
   it("has a keep-building version with the deadline in bold, tips and the winners day", () => {
