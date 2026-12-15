@@ -488,14 +488,16 @@ export async function deadlineRecipients(db: Db, eventId: string): Promise<Array
 }
 
 export const DEADLINE_EMAIL_ACTION = "email.deadline";
+/** Audit action per bulk email, so each kind has its own 12-hour window. */
+export const bulkEmailAction = (kind: "deadline" | "cheer") => (kind === "deadline" ? DEADLINE_EMAIL_ACTION : "email.cheer");
 /** One send per event in this window, so a double click or a second admin can't email everyone twice. */
 export const DEADLINE_EMAIL_COOLDOWN_MS = 12 * 3_600_000;
 
-export async function deadlineEmailSentSince(db: Db, eventId: string, since: Date): Promise<boolean> {
+export async function deadlineEmailSentSince(db: Db, eventId: string, since: Date, action: string = DEADLINE_EMAIL_ACTION): Promise<boolean> {
   const row = await db
     .select({ id: auditLog.id })
     .from(auditLog)
-    .where(and(eq(auditLog.scope, eventId), eq(auditLog.action, DEADLINE_EMAIL_ACTION), gt(auditLog.createdAt, since)))
+    .where(and(eq(auditLog.scope, eventId), eq(auditLog.action, action), gt(auditLog.createdAt, since)))
     .limit(1)
     .get();
   return Boolean(row);

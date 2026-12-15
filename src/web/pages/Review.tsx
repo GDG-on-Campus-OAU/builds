@@ -13,7 +13,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEven
 import { ROLE_LABELS, type Role } from "../../shared/access";
 import type { EventDetail } from "../../shared/events";
 import type { AdminTeamOverview } from "../../shared/projects";
-import type { ParticipantRow, ProofStatus } from "../../shared/registrations";
+import type { BulkEmail, ParticipantRow, ProofStatus } from "../../shared/registrations";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CustomSelect, type SelectOption } from "../components/CustomSelect";
 import { GoogleG } from "../components/GoogleG";
@@ -912,17 +912,24 @@ function AdminsManager({ event }: { event: EventDetail }) {
   );
 }
 
-/** Super admins send the countdown email to everyone registered, after a preview or a test to themselves. */
+const BULK_EMAIL_COPY: Record<BulkEmail, { label: string; title: string; about: string }> = {
+  deadline: { label: "Deadline", title: "Send the deadline email?", about: "a live countdown to the deadline and a link to submit" },
+  cheer: { label: "Keep building", title: "Send the keep-building email?", about: "the countdown, quick tips and when winners are announced" },
+};
+
+/** Super admins email everyone registered (the deadline countdown or the keep-building nudge), after a preview or a test. */
 function DeadlineEmailButton({ event, participants }: { event: EventDetail; participants: number }) {
   const [open, setOpen] = useState(false);
+  const [kind, setKind] = useState<BulkEmail>("deadline");
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const send = useSendDeadlineEmail(event.slug);
   if (!event.endsAt) return null;
+  const copy = BULK_EMAIL_COPY[kind];
 
   async function run(test: boolean) {
     setNote(null);
     try {
-      const result = await send.mutateAsync(test);
+      const result = await send.mutateAsync({ test, kind });
       setNote({ ok: true, text: test ? "Test sent. Check your inbox." : `Sent to ${result.sent} people.` });
     } catch (err) {
       setNote({ ok: false, text: safeErrorMessage(err) });
@@ -933,7 +940,7 @@ function DeadlineEmailButton({ event, participants }: { event: EventDetail; part
     <>
       <button type="button" onClick={() => setOpen(true)} className="btn-quiet">
         <Icon icon={Mail01Icon} size={17} />
-        Deadline email
+        Email everyone
       </button>
       {note && !open ? (
         <p role="status" className={`w-full text-sm font-medium sm:w-auto ${note.ok ? "text-ok" : "text-bad"}`}>
@@ -942,8 +949,8 @@ function DeadlineEmailButton({ event, participants }: { event: EventDetail; part
       ) : null}
       <ConfirmDialog
         open={open}
-        title="Send the deadline email?"
-        description={`All ${participants} people registered get a live countdown to the deadline and a link to submit. It can go out once every 12 hours.`}
+        title={copy.title}
+        description={`All ${participants} people registered get ${copy.about}. Each email can go out once every 12 hours.`}
         confirmLabel={`Send to ${participants}`}
         cancelLabel="Not yet"
         busyLabel="Sending…"
@@ -951,8 +958,26 @@ function DeadlineEmailButton({ event, participants }: { event: EventDetail; part
         onClose={() => setOpen(false)}
         onConfirm={() => run(false)}
       >
+        <div role="radiogroup" aria-label="Which email" className="mt-4 grid grid-cols-2 border-2 border-ink">
+          {(Object.keys(BULK_EMAIL_COPY) as BulkEmail[]).map((k) => (
+            <button
+              key={k}
+              type="button"
+              role="radio"
+              aria-checked={kind === k}
+              disabled={send.isPending}
+              onClick={() => {
+                setKind(k);
+                setNote(null);
+              }}
+              className={`min-h-11 cursor-pointer px-3 text-sm font-bold ${kind === k ? "bg-ink text-white" : "bg-white text-ink hover:bg-surface"}`}
+            >
+              {BULK_EMAIL_COPY[k].label}
+            </button>
+          ))}
+        </div>
         <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm font-bold">
-          <a href={deadlinePreviewUrl(event.slug)} target="_blank" rel="noopener noreferrer" className="text-link underline-offset-2 hover:underline">
+          <a href={deadlinePreviewUrl(event.slug, kind)} target="_blank" rel="noopener noreferrer" className="text-link underline-offset-2 hover:underline">
             Preview
           </a>
           <button
