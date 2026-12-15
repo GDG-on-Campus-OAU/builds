@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- A keep-building email for everyone registered: the live countdown, the deadline in bold, three quick tips and the day winners are announced (from the schedule). On the admin page, **Email everyone** now lets a super admin pick Deadline or Keep building, then Preview, Send me a test or Send. Each email has its own 12-hour window.
+
 ### Fixed
 - The Deadline email buttons said "Something went wrong" even when the email had gone out: the reply was missing `ok: true`. `pnpm check` now catches a reply without it.
 

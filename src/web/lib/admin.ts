@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Role } from "../../shared/access";
 import type { AdminTeamsResponse } from "../../shared/projects";
-import type { ParticipantRow } from "../../shared/registrations";
+import type { BulkEmail, ParticipantRow } from "../../shared/registrations";
 import { api, ApiError } from "./api";
 
 const regBase = (slug: string) => `/events/${encodeURIComponent(slug)}/registration`;
@@ -177,11 +177,12 @@ export const adminSubmissionScreenshotUrl = (slug: string, id: string, cacheKey?
   `/api${subBase(slug)}/${encodeURIComponent(id)}/screenshot${cacheKey ? `?v=${encodeURIComponent(cacheKey)}` : ""}`;
 
 /** The deadline email as this admin would get it, in a new tab. */
-export const deadlinePreviewUrl = (slug: string) => `/api${regBase(slug)}/deadline-email/preview`;
+export const deadlinePreviewUrl = (slug: string, kind: BulkEmail) => `/api${regBase(slug)}/deadline-email/preview?kind=${kind}`;
 
 /** Emails the countdown to everyone registered, or with `test` only to the person sending. */
 export function useSendDeadlineEmail(slug: string) {
   return useMutation({
-    mutationFn: (test: boolean) => api<{ ok: true; sent: number }>(`${regBase(slug)}/deadline-email`, { method: "POST", body: JSON.stringify({ test }) }),
+    mutationFn: ({ test, kind }: { test: boolean; kind: BulkEmail }) =>
+      api<{ ok: true; sent: number }>(`${regBase(slug)}/deadline-email`, { method: "POST", body: JSON.stringify({ test, kind }) }),
   });
 }

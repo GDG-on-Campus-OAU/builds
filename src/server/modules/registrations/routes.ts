@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { createTeamSchema, deadlineEmailSchema, joinTeamSchema, PROOF_MAX_BYTES, registerSchema, reviewProofSchema } from "../../../shared/registrations";
+import { BULK_EMAILS, createTeamSchema, deadlineEmailSchema, joinTeamSchema, type BulkEmail, PROOF_MAX_BYTES, registerSchema, reviewProofSchema } from "../../../shared/registrations";
 import { getDb } from "../../db";
 import type { AppEnv } from "../../env";
 import { fail, readJson } from "../../lib/http";
@@ -12,10 +12,10 @@ import { requireUser } from "../auth/middleware";
 import { eventScope, visibleEventForRequest } from "../events/routes";
 import { runInBackground } from "../../lib/background";
 import { EmailSendError, isEmailConfigured, MAX_BATCH, sendEmails } from "../../lib/email";
-import { deadlineEmail, proofRejectedEmails, registeredEmail, registeredEmailKey, type EmailEvent } from "./emails";
+import { cheerEmail, deadlineEmail, proofRejectedEmails, registeredEmail, registeredEmailKey, type EmailEvent } from "./emails";
 import {
   createTeam,
-  DEADLINE_EMAIL_ACTION,
+  bulkEmailAction,
   DEADLINE_EMAIL_COOLDOWN_MS,
   deadlineEmailSentSince,
   deadlineRecipients,
@@ -238,21 +238,33 @@ registrationRoutes.post("/proofs/:participantId/review", requirePermission("proo
   return c.json({ ok: true });
 });
 
-/** The deadline email as the person asking would get it, to check it before sending. */
+type EventRow = NonNullable<Awaited<ReturnType<typeof loadEvent>>>;
+
+/** Builds one bulk email for a person: the deadline countdown, or the keep-building nudge. */
+function bulkMessage(c: Context<AppEnv>, event: EventRow & { endsAt: Date }, kind: BulkEmail, now: Date) {
+  const base = { ...emailEvent(c, event), slug: event.slug, deadline: event.endsAt, now };
+  if (kind === "deadline") return (person: { name: string; email: string }) => deadlineEmail({ ...base, person });
+  const item = event.content.schedule.find((s) => /winner/i.test(s.title));
+  const winners = item ? { title: item.title, at: new Date(item.at) } : null;
+  const partnerName = event.partnerSignup?.name ?? null;
+  return (person: { name: string; email: string }) => cheerEmail({ ...base, partnerName, winners, person });
+}
+
+/** A bulk email as the person asking would get it, to check it before sending. `?kind=cheer` for the nudge. */
 registrationRoutes.get("/deadline-email/preview", requirePermission("email:send", eventScope), async (c) => {
   const event = await loadEvent(c);
   if (!event) return fail(c, 404, "not_found", NO_EVENT);
   if (!event.endsAt) return fail(c, 409, "conflict", "This event has no deadline yet.");
-  const me = c.get("user")!;
-  const message = deadlineEmail({ ...emailEvent(c, event), slug: event.slug, deadline: event.endsAt, now: new Date(), person: me });
+  const kind: BulkEmail = BULK_EMAILS.find((k) => k === c.req.query("kind")) ?? "deadline";
+  const message = bulkMessage(c, { ...event, endsAt: event.endsAt }, kind, new Date())(c.get("user")!);
   c.header("Cache-Control", "no-store");
   return c.html(message.html);
 });
 
 /**
- * Emails the countdown to everyone registered, or with `test` only to the person asking. Super admins only.
- * Sent while the request waits, so the admin sees whether it worked. Batches of 100 with a key per batch and hour,
- * so retrying a half-sent run within the hour skips the people who already got it.
+ * Emails everyone registered, or with `test` only to the person asking. Super admins only. Each kind can go out
+ * once every 12 hours. Sent while the request waits, so the admin sees whether it worked. Batches of 100 with a
+ * key per batch and hour, so retrying a half-sent run within the hour skips the people who already got it.
  */
 registrationRoutes.post("/deadline-email", requirePermission("email:send", eventScope), async (c) => {
   const db = getDb(c.env);
@@ -267,34 +279,35 @@ registrationRoutes.post("/deadline-email", requirePermission("email:send", event
   if (!isEmailConfigured(c.env)) return fail(c, 503, "server_error", "Email isn't set up on this site yet.");
 
   const me = c.get("user")!;
-  const base = { ...emailEvent(c, event), slug: event.slug, deadline: event.endsAt, now };
+  const build = bulkMessage(c, { ...event, endsAt: event.endsAt }, input.kind, now);
   if (input.test) {
     try {
-      await sendEmails(c.env, [deadlineEmail({ ...base, person: me })], `deadline-test/${event.id}/${me.id}/${now.getTime()}`);
+      await sendEmails(c.env, [build(me)], `${input.kind}-test/${event.id}/${me.id}/${now.getTime()}`);
     } catch (err) {
-      logEvent("registrations", "deadline email failed", { event: event.slug, test: true, status: err instanceof EmailSendError ? err.status : null }, "warn");
+      logEvent("registrations", "bulk email failed", { event: event.slug, kind: input.kind, test: true, status: err instanceof EmailSendError ? err.status : null }, "warn");
       return fail(c, 502, "server_error", "The test email didn't send. Try again in a minute.");
     }
     return c.json({ ok: true, sent: 1 });
   }
 
-  if (await deadlineEmailSentSince(db, event.id, new Date(now.getTime() - DEADLINE_EMAIL_COOLDOWN_MS))) {
-    return fail(c, 409, "conflict", "The deadline email already went out in the last 12 hours.");
+  const action = bulkEmailAction(input.kind);
+  if (await deadlineEmailSentSince(db, event.id, new Date(now.getTime() - DEADLINE_EMAIL_COOLDOWN_MS), action)) {
+    return fail(c, 409, "conflict", "This email already went out in the last 12 hours.");
   }
   const people = await deadlineRecipients(db, event.id);
   const hour = now.toISOString().slice(0, 13);
   let sent = 0;
   try {
     for (let i = 0; i < people.length; i += MAX_BATCH) {
-      const batch = people.slice(i, i + MAX_BATCH).map((person) => deadlineEmail({ ...base, person }));
-      await sendEmails(c.env, batch, `deadline/${event.id}/${hour}/${i / MAX_BATCH}`);
+      const batch = people.slice(i, i + MAX_BATCH).map(build);
+      await sendEmails(c.env, batch, `${input.kind}/${event.id}/${hour}/${i / MAX_BATCH}`);
       sent += batch.length;
     }
   } catch (err) {
-    logEvent("registrations", "deadline email failed", { event: event.slug, sent, total: people.length, status: err instanceof EmailSendError ? err.status : null }, "warn");
+    logEvent("registrations", "bulk email failed", { event: event.slug, kind: input.kind, sent, total: people.length, status: err instanceof EmailSendError ? err.status : null }, "warn");
     return fail(c, 502, "server_error", `${sent} of ${people.length} sent. Try again in a minute; people who already got it won't get it twice.`);
   }
-  await writeAudit(db, { id: me.id, ip: clientIp(c) }, DEADLINE_EMAIL_ACTION, event.id, { type: "event", id: event.id }, { count: sent });
-  logEvent("registrations", "deadline email sent", { event: event.slug, count: sent });
+  await writeAudit(db, { id: me.id, ip: clientIp(c) }, action, event.id, { type: "event", id: event.id }, { count: sent });
+  logEvent("registrations", "bulk email sent", { event: event.slug, kind: input.kind, count: sent });
   return c.json({ ok: true, sent });
 });

@@ -30,11 +30,15 @@ const FONT = "Arial, Helvetica, sans-serif";
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 
-/** A paragraph is plain text with an optional link, so every user value is escaped in one place. */
-type Para = { text: string; link?: { label: string; href: string } };
+/**
+ * A paragraph is plain text with an optional link or bold phrase, or a short bullet list, so every user value
+ * is escaped in one place.
+ */
+type Para = { text: string; link?: { label: string; href: string }; bold?: string; items?: string[] };
 
 function paraHtml(p: Para): string {
-  const body = escapeHtml(p.text);
+  let body = escapeHtml(p.text);
+  if (p.bold) body = body.replace(escapeHtml(p.bold), `<strong>${escapeHtml(p.bold)}</strong>`);
   if (!p.link) return body;
   const label = escapeHtml(p.link.label);
   const anchor = `<a href="${escapeHtml(p.link.href)}" style="color:${LINK};font-weight:bold;">${label}</a>`;
@@ -42,7 +46,15 @@ function paraHtml(p: Para): string {
 }
 
 function paraText(p: Para): string {
-  return p.link ? `${p.text} (${p.link.href})` : p.text;
+  const items = p.items ? p.items.map((i) => `\n- ${i}`).join("") : "";
+  return (p.link ? `${p.text} (${p.link.href})` : p.text) + items;
+}
+
+function paraBlock(p: Para): string {
+  const list = p.items?.length
+    ? `<ul style="margin:0 0 16px;padding-left:20px;">${p.items.map((i) => `<li style="margin:0 0 4px;">${escapeHtml(i)}</li>`).join("")}</ul>`
+    : "";
+  return `<p style="margin:0 0 ${list ? 8 : 16}px;">${paraHtml(p)}</p>${list}`;
 }
 
 function render(o: {
@@ -62,7 +74,7 @@ function render(o: {
     ? `<p style="margin:0 0 6px;"><img src="${escapeHtml(o.figure.src)}" width="${o.figure.width}" alt="${escapeHtml(o.figure.alt)}" style="display:block;width:100%;max-width:${o.figure.width}px;height:auto;border:0;"></p>` +
       `<p style="margin:0 0 20px;font-size:13px;color:${MUTED};">${escapeHtml(o.figure.caption)}</p>`
     : "";
-  const paras = o.paras.map((p, i) => `<p style="margin:0 0 16px;">${paraHtml(p)}</p>${i === 0 ? figure : ""}`).join("");
+  const paras = o.paras.map((p, i) => `${paraBlock(p)}${i === 0 ? figure : ""}`).join("");
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(o.subject)}</title></head>
 <body style="margin:0;padding:0;background:#f0f0f0;">
@@ -203,28 +215,77 @@ function hoursLeft(deadline: Date, now: Date): string {
   return hours === 1 ? "1 hour" : `${hours} hours`;
 }
 
+/** The countdown picture and its caption, shared by the deadline and keep-building emails. */
+function countdownFigure(input: DeadlineInput, site: string, left: string) {
+  return {
+    src: `${site}/api/events/${encodeURIComponent(input.slug)}/countdown.gif?w=${COUNTDOWN_EMAIL_WIDTH}`,
+    alt: `${left} left to submit`,
+    width: COUNTDOWN_EMAIL_WIDTH,
+    caption: `Submissions close ${deadlineText(input.deadline)} (Lagos time).`,
+  };
+}
+
+const deadlineText = (d: Date) => DEADLINE_FORMAT.format(d).replace(" at ", ", ");
+
 /** The deadline reminder: a live countdown image, then a nudge to submit before the clock runs out. */
 export function deadlineEmail(input: DeadlineInput): EmailMessage {
   const site = input.siteUrl.replace(/\/+$/, "");
   const left = hoursLeft(input.deadline, input.now);
   const subject = `${left} left to submit to ${input.eventName}`;
-  const when = DEADLINE_FORMAT.format(input.deadline).replace(" at ", ", ");
   const { html, text } = render({
     subject,
     imageUrl: input.imageUrl,
     imageAlt: input.eventName,
     footer: `${input.hostName} · ${input.eventName}`,
-    figure: {
-      src: `${site}/api/events/${encodeURIComponent(input.slug)}/countdown.gif?w=${COUNTDOWN_EMAIL_WIDTH}`,
-      alt: `${left} left to submit`,
-      width: COUNTDOWN_EMAIL_WIDTH,
-      caption: `Submissions close ${when} (Lagos time).`,
-    },
+    figure: countdownFigure(input, site, left),
     paras: [
       { text: `Hello ${firstName(input.person.name)},` },
       { text: `That's how much time is left to submit your project for ${input.eventName}. Submit before it runs out so you stand a chance to win the cash prizes.` },
       { text: "There won't be a grace period. When the clock hits zero, submissions close." },
       { text: `Much love from ${input.hostName} 🥹` },
+    ],
+    button: { label: "Submit your project", href: `${site}/submit` },
+  });
+  return { to: input.person.email, subject, html, text };
+}
+
+export type CheerInput = DeadlineInput & {
+  /** The payment or sign-up partner, for the demo tip. */
+  partnerName: string | null;
+  /** The schedule item where winners are announced, if the event has one. */
+  winners: { title: string; at: Date } | null;
+};
+
+const DAY_FORMAT = new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Lagos", weekday: "long", day: "numeric", month: "long" });
+
+/** The keep-building email: the countdown, the deadline in bold, quick tips, and where winners are announced. */
+export function cheerEmail(input: CheerInput): EmailMessage {
+  const site = input.siteUrl.replace(/\/+$/, "");
+  const left = hoursLeft(input.deadline, input.now);
+  const subject = `${left} left. Keep building!`;
+  const when = deadlineText(input.deadline);
+  const { html, text } = render({
+    subject,
+    imageUrl: input.imageUrl,
+    imageAlt: input.eventName,
+    footer: `${input.hostName} · ${input.eventName}`,
+    figure: countdownFigure(input, site, left),
+    paras: [
+      { text: `Hello ${firstName(input.person.name)},` },
+      { text: `Good news: the deadline is now ${when}. That's extra time to polish what you've built.`, bold: when },
+      { text: "We've seen teams pull late nights for this, and it shows. A working demo beats a perfect idea, so ship what works and tidy up after." },
+      {
+        text: "A few quick wins before you submit:",
+        items: [
+          "Test your live link on your phone.",
+          input.partnerName ? `Make one real ${input.partnerName} payment in your demo.` : "Show one real use of your project in your demo.",
+          "Keep your slides short: problem, solution, demo.",
+        ],
+      },
+      ...(input.winners
+        ? [{ text: `${input.winners.title}: ${DAY_FORMAT.format(input.winners.at)}. Come celebrate with us, whether you win or not.` }]
+        : []),
+      { text: `You've got this. Much love from ${input.hostName} 🥹` },
     ],
     button: { label: "Submit your project", href: `${site}/submit` },
   });

@@ -5,8 +5,8 @@ import { isPublicRoute } from "../../api";
 import type { Bindings } from "../../env";
 import { writeAudit } from "../access/service";
 import { session } from "../auth/schema";
-import { deadlineEmail } from "./emails";
-import { DEADLINE_EMAIL_ACTION, deadlineEmailSentSince, deadlineRecipients, register } from "./service";
+import { cheerEmail, deadlineEmail } from "./emails";
+import { bulkEmailAction, DEADLINE_EMAIL_ACTION, deadlineEmailSentSince, deadlineRecipients, register } from "./service";
 
 const ORIGIN = "http://localhost:5173";
 const DAY = 86_400_000;
@@ -73,6 +73,32 @@ describe("deadline email", () => {
     expect(message.text).toContain("grace period");
   });
 
+  it("has a keep-building version with the deadline in bold, tips and the winners day", () => {
+    const deadline = new Date("2026-12-16T22:59:00Z");
+    const base = {
+      siteUrl: "https://build.example.com",
+      eventName: "Builder Jam",
+      hostName: "GDG on Campus OAU",
+      imageUrl: null,
+      slug: "builders-jam-2026",
+      deadline,
+      now: new Date(deadline.getTime() - 40 * 3_600_000),
+      person: { name: "Ada Obi", email: "ada@example.com" },
+    };
+    const message = cheerEmail({ ...base, partnerName: "Novac", winners: { title: "Winners Announced at the Community Hangout", at: new Date("2026-12-19T09:00:00Z") } });
+    expect(message.subject).toBe("40 hours left. Keep building!");
+    expect(message.html).toContain("Hello Ada,");
+    expect(message.html).toContain("countdown.gif?w=500");
+    expect(message.html).toContain("<strong>Wednesday 16 December, 11:59");
+    expect(message.html).toContain("<li style=\"margin:0 0 4px;\">Make one real Novac payment in your demo.</li>");
+    expect(message.html).toContain("Winners Announced at the Community Hangout: Saturday 19 December.");
+    expect(message.text).toContain("- Test your live link on your phone.");
+
+    const plain = cheerEmail({ ...base, partnerName: null, winners: null });
+    expect(plain.html).not.toContain("Winners");
+    expect(plain.html).toContain("Show one real use of your project in your demo.");
+  });
+
   it("goes to everyone registered, and remembers a send for 12 hours", async () => {
     const event = await makeEvent({ endsAt: new Date(Date.now() + DAY) });
     const people = [await makeUser({ name: "Ada Obi" }), await makeUser({ name: "Kemi Lawal" })];
@@ -83,6 +109,8 @@ describe("deadline email", () => {
     await writeAudit(db(), actor(people[0]!), DEADLINE_EMAIL_ACTION, event.id, { type: "event", id: event.id }, { count: 2 });
     expect(await deadlineEmailSentSince(db(), event.id, new Date(Date.now() - DAY))).toBe(true);
     expect(await deadlineEmailSentSince(db(), event.id, new Date(Date.now() + 60_000))).toBe(false);
+    // Each email has its own window: sending the deadline email doesn't block the keep-building one.
+    expect(await deadlineEmailSentSince(db(), event.id, new Date(Date.now() - DAY), bulkEmailAction("cheer"))).toBe(false);
   });
 
   it("can only be sent by a super admin, and only before the deadline", async () => {
@@ -101,6 +129,9 @@ describe("deadline email", () => {
     // Tests have no mail service, so an allowed send stops there, before any email or audit row.
     const allowed = await send(event.slug, await cookieFor(admin.id), { test: true });
     expect(allowed.status).toBe(503);
+    expect((await send(event.slug, await cookieFor(admin.id), { kind: "cheer" })).status).toBe(503);
+    expect((await send(event.slug, await cookieFor(admin.id), { kind: "spam" })).status).toBe(400);
+    expect((await send(event.slug, await cookieFor(organizer.id), { kind: "cheer" })).status).toBe(403);
     expect(await deadlineEmailSentSince(db(), event.id, new Date(Date.now() - DAY))).toBe(false);
   });
 });
