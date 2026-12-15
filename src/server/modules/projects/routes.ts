@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { SUBMISSION_MAX_BYTES, submissionSchema } from "../../../shared/projects";
+import { SUBMISSION_MAX_BYTES, submissionProblem, submissionSchema } from "../../../shared/projects";
 import { getDb } from "../../db";
 import type { AppEnv } from "../../env";
 import { runInBackground } from "../../lib/background";
@@ -84,7 +84,12 @@ projectRoutes.post("/", submissionBodyLimit, async (c) => {
   if (!event) return fail(c, 404, "not_found", NO_EVENT);
   const form = await readForm(c);
   const parsed = submissionSchema.safeParse(form ?? {});
-  if (!parsed.success) return fail(c, 400, "invalid_input", "Check your project details and links, then try again.");
+  if (!parsed.success) {
+    // Only the field's name is logged, never what the team typed.
+    const problem = submissionProblem(parsed.error);
+    logEvent("projects", "invalid_submission", { event: event.slug, field: problem.field }, "warn");
+    return fail(c, 400, "invalid_input", problem.message);
+  }
 
   const finalizeParsed = finalizeField.safeParse(form?.finalize);
   if (!finalizeParsed.success) return fail(c, 400, "invalid_input", "Check your project details and links, then try again.");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { submissionSchema, type SubmissionInput } from "../../../shared/projects";
+import { ANSWER_MAX, submissionProblem, submissionSchema, type SubmissionInput } from "../../../shared/projects";
 import { bucket, db, details, makeEvent, makeUser, pngProof } from "../../../../test/helpers";
 import { createTeam, getMyRegistration, joinTeam, register } from "../registrations/service";
 import { buildEventExportEntries, getMySubmission, listSubmissions, listTeamsOverview, readMyScreenshot, upsertSubmission } from "./service";
@@ -39,6 +39,30 @@ describe("project submissions", () => {
 
     expect(submissionSchema.safeParse({ ...SAMPLE, liveUrl: "http://insecure.example" }).success).toBe(false);
     expect(submissionSchema.safeParse({ ...SAMPLE, about: "short" }).success).toBe(false);
+  });
+
+  it("counts a line break as one character, as the browser does", () => {
+    // 990 characters typed with 19 line breaks: under the limit on screen, over it once the browser sends it.
+    const typed = Array.from({ length: 20 }, () => "y".repeat(50)).join("\n").slice(0, 990);
+    const sent = typed.replace(/\n/g, "\r\n");
+    expect(typed.length).toBeLessThanOrEqual(ANSWER_MAX);
+    expect(sent.length).toBeGreaterThan(ANSWER_MAX);
+    const parsed = submissionSchema.safeParse({ ...SAMPLE, about: sent });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) expect(parsed.data.about).toBe(typed);
+  });
+
+  it("says which field is wrong and why", () => {
+    const problem = (input: Partial<Record<keyof SubmissionInput, string>>) => {
+      const parsed = submissionSchema.safeParse({ ...SAMPLE, ...input });
+      if (parsed.success) throw new Error("expected a problem");
+      return submissionProblem(parsed.error);
+    };
+    expect(problem({ liveUrl: "http://insecure.example" })).toEqual({ field: "liveUrl", message: "Your project link must be a full link that starts with https://" });
+    expect(problem({ githubUrl: "github.com/team/app" }).message).toBe("Your GitHub link must be a full link that starts with https://");
+    expect(problem({ presentationUrl: `https://drive.google.com/${"a".repeat(600)}` }).message).toBe("Your project demo link is too long. Use a shorter share link.");
+    expect(problem({ why: "y".repeat(ANSWER_MAX + 1) }).message).toBe("Question 2 (Why this project) is too long. Keep it under 1000 characters.");
+    expect(problem({ about: "short" }).message).toBe("Question 1 (About your project) needs at least 10 characters.");
   });
 
   it("refuses users without a team or on an incomplete team", async () => {

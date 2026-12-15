@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+- Long project answers with line breaks no longer fail on submit. Browsers send each line break as two characters, so an answer under 1000 on screen arrived as over 1000. Line breaks now count as one.
+- Submission errors say which field is wrong and why (for example "Your project link must be a full link that starts with https://"), instead of "Check your project details and links". The form checks this before sending, the three answers show a live count, and the logs record which field failed (the field name only).
+
 ### Added
 - Schedule items can have a link (`url`). The Keep building email's winners line uses it: "Winners will be announced at the Community Hangout on Saturday 19 December. Win or not, let's get ready for the Community Hangout and celebrate together: hangout.gdgoau.com".
 
