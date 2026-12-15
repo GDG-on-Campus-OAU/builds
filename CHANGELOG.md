@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+- The Deadline and Keep building emails skip people whose team already made its final submission. Drafts still get them.
+- The Keep building demo tip now says to run one sandbox payment, since teams build on the sandbox.
+
 ### Added
 - A keep-building email for everyone registered: the live countdown, the deadline in bold, three quick tips and the day winners are announced (from the schedule). On the admin page, **Email everyone** now lets a super admin pick Deadline or Keep building, then Preview, Send me a test or Send. Each email has its own 12-hour window.
 

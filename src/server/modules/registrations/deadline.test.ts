@@ -5,8 +5,10 @@ import { isPublicRoute } from "../../api";
 import type { Bindings } from "../../env";
 import { writeAudit } from "../access/service";
 import { session } from "../auth/schema";
+import type { SubmissionInput } from "../../../shared/projects";
+import { upsertSubmission } from "../projects/service";
 import { cheerEmail, deadlineEmail } from "./emails";
-import { bulkEmailAction, DEADLINE_EMAIL_ACTION, deadlineEmailSentSince, deadlineRecipients, register } from "./service";
+import { bulkEmailAction, createTeam, DEADLINE_EMAIL_ACTION, deadlineEmailSentSince, deadlineRecipients, getMyRegistration, joinTeam, register } from "./service";
 
 const ORIGIN = "http://localhost:5173";
 const DAY = 86_400_000;
@@ -90,7 +92,7 @@ describe("deadline email", () => {
     expect(message.html).toContain("Hello Ada,");
     expect(message.html).toContain("countdown.gif?w=500");
     expect(message.html).toContain("<strong>Wednesday 16 December, 11:59");
-    expect(message.html).toContain("<li style=\"margin:0 0 4px;\">Make one real Novac payment in your demo.</li>");
+    expect(message.html).toContain("<li style=\"margin:0 0 4px;\">Run one Novac sandbox payment in your demo.</li>");
     expect(message.html).toContain("Winners Announced at the Community Hangout: Saturday 19 December.");
     expect(message.text).toContain("- Test your live link on your phone.");
 
@@ -111,6 +113,29 @@ describe("deadline email", () => {
     expect(await deadlineEmailSentSince(db(), event.id, new Date(Date.now() + 60_000))).toBe(false);
     // Each email has its own window: sending the deadline email doesn't block the keep-building one.
     expect(await deadlineEmailSentSince(db(), event.id, new Date(Date.now() - DAY), bulkEmailAction("cheer"))).toBe(false);
+  });
+
+  it("skips teams that already made their final submission, but not drafts", async () => {
+    const event = await makeEvent({ endsAt: new Date(Date.now() + DAY), teamSize: 2 });
+    const [done, mate, drafting, partner, solo] = [await makeUser(), await makeUser(), await makeUser(), await makeUser(), await makeUser()];
+    for (const p of [done, mate, drafting, partner, solo]) expect((await register(db(), bucket(), event, p, details(p), pngProof())).ok).toBe(true);
+    expect((await createTeam(db(), event, done, "Finished")).ok).toBe(true);
+    expect((await joinTeam(db(), event, mate, (await getMyRegistration(db(), event, done)).team!.inviteCode)).ok).toBe(true);
+    expect((await createTeam(db(), event, drafting, "Still going")).ok).toBe(true);
+    expect((await joinTeam(db(), event, partner, (await getMyRegistration(db(), event, drafting)).team!.inviteCode)).ok).toBe(true);
+    const project: SubmissionInput = {
+      projectName: "CampusPay",
+      about: "A student checkout tool for campus vendors and departmental dues.",
+      why: "Students queue for hours to pay dues and lose paper receipts every semester.",
+      partnerIntegration: "Uses Novac checkout links and webhooks to confirm payments and issue instant receipts.",
+      liveUrl: "https://campuspay.example.com",
+      presentationUrl: "https://slides.example.com/campuspay",
+      githubUrl: null,
+    };
+    expect((await upsertSubmission(db(), bucket(), event, done, project, pngProof(), true)).ok).toBe(true);
+    expect((await upsertSubmission(db(), bucket(), event, drafting, project, pngProof(), false)).ok).toBe(true);
+    const emails = (await deadlineRecipients(db(), event.id)).map((r) => r.email).sort();
+    expect(emails).toEqual([drafting.email, partner.email, solo.email].sort());
   });
 
   it("can only be sent by a super admin, and only before the deadline", async () => {
