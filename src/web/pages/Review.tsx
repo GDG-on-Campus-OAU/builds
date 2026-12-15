@@ -918,7 +918,7 @@ const BULK_EMAIL_COPY: Record<BulkEmail, { label: string; title: string; about: 
 };
 
 /** Super admins email everyone registered (the deadline countdown or the keep-building nudge), after a preview or a test. */
-function DeadlineEmailButton({ event, participants }: { event: EventDetail; participants: number }) {
+function DeadlineEmailButton({ event }: { event: EventDetail }) {
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState<BulkEmail>("deadline");
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -950,8 +950,8 @@ function DeadlineEmailButton({ event, participants }: { event: EventDetail; part
       <ConfirmDialog
         open={open}
         title={copy.title}
-        description={`All ${participants} people registered get ${copy.about}. Each email can go out once every 12 hours.`}
-        confirmLabel={`Send to ${participants}`}
+        description={`Everyone registered gets ${copy.about}, except teams that already made their final submission. Each email can go out once every 12 hours.`}
+        confirmLabel="Send"
         cancelLabel="Not yet"
         busyLabel="Sending…"
         busy={send.isPending}
@@ -1061,7 +1061,7 @@ export function Review() {
               <Icon icon={ArrowUpRight01Icon} size={16} />
             </a>
           ) : null}
-          {hasPermission(me, "email:send") ? <DeadlineEmailButton event={event} participants={stats?.participants ?? 0} /> : null}
+          {hasPermission(me, "email:send") ? <DeadlineEmailButton event={event} /> : null}
           {isSuperAdmin ? (
             <DownloadZipMenu slug={event.slug} submittedCount={stats?.submittedTeams ?? 0} totalCount={stats?.teams ?? 0} />
           ) : (

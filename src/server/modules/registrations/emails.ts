@@ -278,7 +278,7 @@ export function cheerEmail(input: CheerInput): EmailMessage {
         text: "A few quick wins before you submit:",
         items: [
           "Test your live link on your phone.",
-          input.partnerName ? `Make one real ${input.partnerName} payment in your demo.` : "Show one real use of your project in your demo.",
+          input.partnerName ? `Run one ${input.partnerName} sandbox payment in your demo.` : "Show one real use of your project in your demo.",
           "Keep your slides short: problem, solution, demo.",
         ],
       },

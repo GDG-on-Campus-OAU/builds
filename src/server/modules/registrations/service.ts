@@ -477,13 +477,22 @@ export async function exportCsv(db: Db, event: Event): Promise<string> {
   return [header.join(","), ...lines].join("\r\n");
 }
 
-/** Everyone registered for an event, oldest first, so batches come out the same on a retry. */
+/**
+ * Everyone registered for an event who still has something to submit: people whose team already made its final
+ * submission are left out. Oldest first, so batches come out the same on a retry.
+ */
 export async function deadlineRecipients(db: Db, eventId: string): Promise<Array<{ name: string; email: string }>> {
   return db
     .select({ name: participants.fullName, email: user.email })
     .from(participants)
     .innerJoin(user, eq(user.id, participants.userId))
-    .where(eq(participants.eventId, eventId))
+    .where(
+      and(
+        eq(participants.eventId, eventId),
+        sql`NOT EXISTS (SELECT 1 FROM team_members tm JOIN submissions s ON s.team_id = tm.team_id AND s.event_id = tm.event_id
+          WHERE tm.user_id = ${participants.userId} AND tm.event_id = ${participants.eventId} AND s.finalized_at IS NOT NULL)`,
+      ),
+    )
     .orderBy(asc(participants.createdAt), asc(participants.id));
 }
 
