@@ -2,7 +2,7 @@ import { ArrowRight01Icon, ArrowUpRight01Icon, Tick02Icon } from "@hugeicons/cor
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { EventDetail } from "../../shared/events";
-import { SUBMISSION_MAX_BYTES, type MySubmissionResponse, type TeamSubmission } from "../../shared/projects";
+import { ANSWER_MAX, normalizeLineBreaks, SUBMISSION_MAX_BYTES, submissionProblem, submissionSchema, type MySubmissionResponse, type TeamSubmission } from "../../shared/projects";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { GoogleG } from "../components/GoogleG";
 import { Icon } from "../components/Icon";
@@ -43,6 +43,30 @@ function ErrorText({ error }: { error: unknown }) {
     <p role="alert" className="mt-3 text-bad">
       {safeErrorMessage(error)}
     </p>
+  );
+}
+
+/** A long answer with a live count, so a team sees the limit before they hit it. */
+function AnswerBox({ name, defaultValue, placeholder, className }: { name: string; defaultValue: string; placeholder: string; className: string }) {
+  const [length, setLength] = useState(normalizeLineBreaks(defaultValue).length);
+  const near = length > ANSWER_MAX - 100;
+  return (
+    <>
+      <textarea
+        name={name}
+        required
+        minLength={10}
+        maxLength={ANSWER_MAX}
+        rows={3}
+        defaultValue={defaultValue}
+        placeholder={placeholder}
+        onChange={(e) => setLength(normalizeLineBreaks(e.target.value).length)}
+        className={className}
+      />
+      <span className={`mt-1 block text-right text-[11px] tabular-nums sm:text-xs ${near ? "text-bad" : "text-ink-muted"}`}>
+        {length} / {ANSWER_MAX}
+      </span>
+    </>
   );
 }
 
@@ -140,18 +164,29 @@ function SubmissionForm({
   const submit = useSubmitProject(event.slug);
   const formRef = useRef<HTMLFormElement>(null);
   const [fileError, setFileError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
   const [confirmFinal, setConfirmFinal] = useState(false);
   const [submittingMode, setSubmittingMode] = useState<"draft" | "final" | null>(null);
   const partnerName = event.partnerSignup?.name ?? "the partner";
   const deadlineText = event.endsAt ? `${formatDay(event.endsAt)}, ${formatTime(event.endsAt)}` : null;
 
+  /** The browser's own checks, then ours, so a team sees which field to fix before anything is sent. */
+  function checkForm(el: HTMLFormElement): boolean {
+    setFileError(null);
+    setFormError(null);
+    setSavedNotice(false);
+    if (!el.reportValidity()) return false;
+    const parsed = submissionSchema.safeParse(Object.fromEntries(new FormData(el)));
+    if (parsed.success) return true;
+    setFormError(submissionProblem(parsed.error).message);
+    return false;
+  }
+
   async function buildFormData(finalize: boolean): Promise<FormData | null> {
     const el = formRef.current;
     if (!el) return null;
-    setFileError(null);
-    setSavedNotice(false);
-    if (!el.reportValidity()) return null;
+    if (!checkForm(el)) return null;
 
     const form = new FormData(el);
     const file = form.get("screenshot");
@@ -186,9 +221,7 @@ function SubmissionForm({
   function requestFinalSubmit() {
     const el = formRef.current;
     if (!el) return;
-    setFileError(null);
-    setSavedNotice(false);
-    if (!el.reportValidity()) return;
+    if (!checkForm(el)) return;
     const file = new FormData(el).get("screenshot");
     if (!(file instanceof File && file.size > 0) && !existing) {
       setFileError("Add a screenshot of your project.");
@@ -245,42 +278,15 @@ function SubmissionForm({
           </Field>
 
           <Field label="1. About your project" hint="What did your team build?">
-            <textarea
-              name="about"
-              required
-              minLength={10}
-              maxLength={1000}
-              rows={3}
-              defaultValue={existing?.about ?? ""}
-              placeholder="Explain what your project does and how students use it."
-              className={input}
-            />
+            <AnswerBox name="about" defaultValue={existing?.about ?? ""} placeholder="Explain what your project does and how students use it." className={input} />
           </Field>
 
           <Field label="2. Why this project?" hint="Why it matters on campus.">
-            <textarea
-              name="why"
-              required
-              minLength={10}
-              maxLength={1000}
-              rows={3}
-              defaultValue={existing?.why ?? ""}
-              placeholder="Describe the campus problem you saw and why your build solves it."
-              className={input}
-            />
+            <AnswerBox name="why" defaultValue={existing?.why ?? ""} placeholder="Describe the campus problem you saw and why your build solves it." className={input} />
           </Field>
 
           <Field label={`3. How you used ${partnerName}`} hint={`Which ${partnerName} features you used.`}>
-            <textarea
-              name="partnerIntegration"
-              required
-              minLength={10}
-              maxLength={1000}
-              rows={3}
-              defaultValue={existing?.partnerIntegration ?? ""}
-              placeholder={`Which ${partnerName} endpoints or payment flows did you integrate?`}
-              className={input}
-            />
+            <AnswerBox name="partnerIntegration" defaultValue={existing?.partnerIntegration ?? ""} placeholder={`Which ${partnerName} endpoints or payment flows did you integrate?`} className={input} />
           </Field>
 
           <div className="grid gap-4 sm:grid-cols-2 sm:gap-5">
@@ -372,7 +378,13 @@ function SubmissionForm({
                 </>
               )}
             </p>
-            <ErrorText error={submit.error} />
+            {formError ? (
+              <p role="alert" className="mt-3 text-bad">
+                {formError}
+              </p>
+            ) : (
+              <ErrorText error={submit.error} />
+            )}
           </div>
         </form>
       </Card>

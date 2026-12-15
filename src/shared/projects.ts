@@ -4,24 +4,58 @@ import { z } from "zod";
 
 export const SUBMISSION_MAX_BYTES = 1024 * 1024;
 
-const httpsUrl = z.url({ protocol: /^https$/ }).max(500);
-const optionalHttpsUrl = z
-  .string()
-  .trim()
-  .transform((v) => (v === "" ? null : v))
-  .pipe(httpsUrl.nullable());
+/** Longest answer to each of the three project questions. */
+export const ANSWER_MAX = 1000;
+
+/**
+ * Browsers send each line break as two characters (\r\n) but count it as one in the text box, so answers are
+ * counted with plain \n line breaks. Otherwise a long answer with paragraphs fits on screen and fails here.
+ */
+export const normalizeLineBreaks = (s: string) => s.replace(/\r\n?/g, "\n");
+
+const text = (label: string, min: number, max: number) =>
+  z
+    .string({ error: `Fill in ${label}.` })
+    .transform(normalizeLineBreaks)
+    .pipe(
+      z
+        .string()
+        .trim()
+        .min(min, { error: `${label} needs at least ${min} characters.` })
+        .max(max, { error: `${label} is too long. Keep it under ${max} characters.` }),
+    );
+
+const httpsLink = (label: string) =>
+  z
+    .url({ protocol: /^https$/, error: `${label} must be a full link that starts with https://` })
+    .max(500, { error: `${label} is too long. Use a shorter share link.` });
+
+const link = (label: string) => z.string({ error: `Add ${label}.` }).trim().pipe(httpsLink(label));
+
+const optionalLink = (label: string) =>
+  z
+    .string()
+    .trim()
+    .transform((v) => (v === "" ? null : v))
+    .pipe(httpsLink(label).nullable());
 
 export const submissionSchema = z.object({
-  projectName: z.string().trim().min(2).max(80),
-  about: z.string().trim().min(10).max(1000),
-  why: z.string().trim().min(10).max(1000),
-  partnerIntegration: z.string().trim().min(10).max(1000),
-  liveUrl: httpsUrl,
-  presentationUrl: httpsUrl,
-  githubUrl: optionalHttpsUrl.default(null),
+  projectName: text("Your project name", 2, 80),
+  about: text("Question 1 (About your project)", 10, ANSWER_MAX),
+  why: text("Question 2 (Why this project)", 10, ANSWER_MAX),
+  partnerIntegration: text("Question 3 (How you used the partner)", 10, ANSWER_MAX),
+  liveUrl: link("Your project link"),
+  presentationUrl: link("Your project demo link"),
+  githubUrl: optionalLink("Your GitHub link").default(null),
 });
 
 export type SubmissionInput = z.infer<typeof submissionSchema>;
+
+/** The first problem with a submission, in words a team can act on ("Your project link must ... https://"). */
+export function submissionProblem(error: z.ZodError): { field: string; message: string } {
+  const issue = error.issues[0];
+  return { field: String(issue?.path[0] ?? "form"), message: issue?.message ?? "Check your project details and links, then try again." };
+}
 
 export type TeamSubmission = {
   id: string;
