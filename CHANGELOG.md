@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- Schedule items can have a link (`url`). The Keep building email's winners line uses it: "Winners will be announced at the Community Hangout on Saturday 19 December. Win or not, let's get ready for the Community Hangout and celebrate together: hangout.gdgoau.com".
+
 ### Changed
 - The Deadline and Keep building emails skip people whose team already made its final submission. Drafts still get them.
 - The Keep building demo tip now says to run one sandbox payment, since teams build on the sandbox.

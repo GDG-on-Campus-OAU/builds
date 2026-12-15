@@ -88,7 +88,7 @@ pnpm email:registered builders-jam-2026 --remote
 pnpm email:registered builders-jam-2026 --remote --send
 ```
 
-**Emails to everyone.** On the admin page a super admin clicks **Email everyone** and picks Deadline or Keep building: Preview opens it in a tab, Send me a test emails only them, and Send emails everyone registered, except people whose team already made its final submission. Both hold the countdown; Keep building adds tips and the winners day from the schedule (the first item with "winner" in its title). It holds a live countdown image (`/api/events/<slug>/countdown.gif`), drawn on each open and never cached, so it shows the time left whenever someone opens it. Each email can go out once every 12 hours per event. Gmail and some other apps keep a copy of images, so a reader there may see the time from when they first opened it.
+**Emails to everyone.** On the admin page a super admin clicks **Email everyone** and picks Deadline or Keep building: Preview opens it in a tab, Send me a test emails only them, and Send emails everyone registered, except people whose team already made its final submission. Both hold the countdown; Keep building adds tips and the winners day from the schedule (the first item with "winner" in its title, and its `url` if it has one). It holds a live countdown image (`/api/events/<slug>/countdown.gif`), drawn on each open and never cached, so it shows the time left whenever someone opens it. Each email can go out once every 12 hours per event. Gmail and some other apps keep a copy of images, so a reader there may see the time from when they first opened it.
 
 ## 4. Each deploy (from `main` only)
 

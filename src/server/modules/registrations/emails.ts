@@ -253,10 +253,23 @@ export type CheerInput = DeadlineInput & {
   /** The payment or sign-up partner, for the demo tip. */
   partnerName: string | null;
   /** The schedule item where winners are announced, if the event has one. */
-  winners: { title: string; at: Date } | null;
+  winners: { title: string; at: Date; url: string | null } | null;
 };
 
 const DAY_FORMAT = new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Lagos", weekday: "long", day: "numeric", month: "long" });
+
+/**
+ * "Winners will be announced at the Community Hangout on Saturday 19 December." from a schedule item called
+ * "Winners Announced at the Community Hangout", plus its link when it has one.
+ */
+function winnersPara(w: NonNullable<CheerInput["winners"]>): Para {
+  const day = DAY_FORMAT.format(w.at);
+  const place = /^winners announced at (.+)$/i.exec(w.title)?.[1];
+  const first = place ? `Winners will be announced at ${place} on ${day}.` : `${w.title}: ${day}.`;
+  if (!w.url) return { text: `${first} Come celebrate with us, whether you win or not.` };
+  const label = new URL(w.url).host;
+  return { text: `${first} Win or not, let's get ready for ${place ?? "it"} and celebrate together: ${label}`, link: { label, href: w.url } };
+}
 
 /** The keep-building email: the countdown, the deadline in bold, quick tips, and where winners are announced. */
 export function cheerEmail(input: CheerInput): EmailMessage {
@@ -282,9 +295,7 @@ export function cheerEmail(input: CheerInput): EmailMessage {
           "Keep your slides short: problem, solution, demo.",
         ],
       },
-      ...(input.winners
-        ? [{ text: `${input.winners.title}: ${DAY_FORMAT.format(input.winners.at)}. Come celebrate with us, whether you win or not.` }]
-        : []),
+      ...(input.winners ? [winnersPara(input.winners)] : []),
       { text: `You've got this. Much love from ${input.hostName} 🥹` },
     ],
     button: { label: "Submit your project", href: `${site}/submit` },
