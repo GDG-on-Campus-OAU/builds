@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- Project links: a box with two links pasted together is refused with "has two links stuck together. Put just one link here." The project link must open the live app, so Google Drive, Google Docs, YouTube, Loom and Vimeo links there are refused with a note to put them in the demo box.
 - Deadline night on phones. A team whose submission reaches the site before the end of 11:59 pm is no longer refused because a slow network delivered the screenshot after it: the deadline counts from when the request reached us, and the upload then has 5 minutes to finish. The browser waits a minute longer than that, so if the upload still overruns, the team sees "You pressed the button in time, but your connection was too slow to finish before the deadline. Tell the organizers in the WhatsApp group." and the form keeps their answers.
 - "11:59 pm" now means the whole minute: a deadline stored to the minute (23:59:00) stays open until 23:59:59, as the site says. Before, a team tapping Submit at 23:59:30 was refused. The same rule covers replacing a rejected signup screenshot, which is also judged by when the upload reached us.
 - A final submission can no longer lock a team that lost a member, or had a screenshot rejected, at the same moment: both checks are now part of the statement that locks it.
