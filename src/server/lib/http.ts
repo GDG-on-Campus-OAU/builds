@@ -9,6 +9,7 @@ export type ErrorCode =
   | "forbidden"
   | "not_found"
   | "conflict"
+  | "changed"
   | "bad_origin"
   | "rate_limited"
   | "server_error";

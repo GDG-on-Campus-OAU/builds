@@ -51,6 +51,11 @@ const SESSIONLESS: ReadonlyArray<RegExp> = [
 
 export const api = new Hono<AppEnv>().basePath("/api");
 
+// First, before anything reads the body: a deadline counts from when the request arrived (SEC-16).
+api.use("*", (c, next) => {
+  c.set("receivedAt", Date.now());
+  return next();
+});
 api.use("*", requestId);
 api.use("*", timing);
 /**

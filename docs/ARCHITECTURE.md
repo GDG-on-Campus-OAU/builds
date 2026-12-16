@@ -63,6 +63,8 @@ Permissions are listed once in `src/shared/access.ts`. Roles are rows in `user_r
 - **2026-12-05** Every page runs through the Worker (`run_worker_first: ["/*", "!/assets/*"]`) so it gets security headers. Link-preview data is cached in the Worker for 30 seconds.
 - **2026-12-07** Rejecting a signup screenshot holds the team's final submission (drafts still save) and emails the person and their teammates through Resend's HTTP API with `fetch`, no SDK. The email goes out after the response with an idempotency key, so a slow or repeated send never slows or doubles a review. A rejected screenshot can be replaced until the event ends, even after registration closes.
 - **2026-12-05** The judging sheet has one tab per event (`<GOOGLE_SHEETS_TAB_NAME> <event slug>`), and new teams are appended by Google, not written to a row number we guessed.
+- **2026-12-16** A deadline stored to the minute lasts the whole minute, because the site shows "11:59 pm". Deadlines count from when a request reached the Worker, not when its upload finished, with 5 minutes (`UPLOAD_GRACE_MS`, a minute less than the browser's upload limit) for the upload to finish. Students submit from phones on slow data near the deadline.
+- **2026-12-16** The submit form keeps unsaved answers in the phone's `localStorage` (`src/web/lib/localDraft.ts`), tagged with the server version it was typed on. It comes back only if the server still has that version, so an old copy never replaces newer saved text that Final submission would then lock. Low-end phones reload the tab after the photo picker. Only project text is kept, never files or secrets; it is removed once saved, when the project locks, and on sign-out.
 
 ## Known gaps
 

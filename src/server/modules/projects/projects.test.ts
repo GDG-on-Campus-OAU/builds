@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { ANSWER_MAX, submissionProblem, submissionSchema, type SubmissionInput } from "../../../shared/projects";
-import { bucket, db, details, makeEvent, makeUser, pngProof } from "../../../../test/helpers";
-import { createTeam, getMyRegistration, joinTeam, register } from "../registrations/service";
+import { actor, bucket, db, details, makeEvent, makeUser, pngProof } from "../../../../test/helpers";
+import { eq } from "drizzle-orm";
+import { participants, teamMembers } from "../registrations/schema";
+import { createTeam, getMyRegistration, joinTeam, listParticipants, register, reviewProof } from "../registrations/service";
 import { buildEventExportEntries, getMySubmission, listSubmissions, listTeamsOverview, readMyScreenshot, upsertSubmission } from "./service";
+import { UPLOAD_GRACE_MS } from "../../../shared/events";
 
 const SAMPLE: SubmissionInput = {
   projectName: "CampusPay",
@@ -175,6 +178,181 @@ describe("project submissions", () => {
       ok: false,
       reason: "already_finalized",
     });
+  });
+
+  it("judges the deadline by when the upload started, with a short limit", async () => {
+    // Off the minute, so the deadline is exact (a deadline on the minute lasts the whole minute).
+    const offMinute = (t: number) => new Date(t % 60_000 === 0 ? t + 1 : t);
+    // The deadline passed 30 seconds ago.
+    const event = await makeEvent({ teamSize: 3, endsAt: offMinute(Date.now() - 30_000) });
+    const [leader] = await makeFullTeam(event);
+    const end = event.endsAt!.getTime();
+
+    // Pressed Submit 20 seconds before the deadline; the slow upload finished after it. It counts.
+    const onTime = await upsertSubmission(db(), bucket(), event, leader!, SAMPLE, pngProof(), true, undefined, end - 20_000);
+    expect(onTime.ok).toBe(true);
+
+    // Started after the deadline: refused.
+    const other = await makeEvent({ teamSize: 3, endsAt: offMinute(Date.now() - 30_000) });
+    const [late] = await makeFullTeam(other);
+    expect(await upsertSubmission(db(), bucket(), other, late!, SAMPLE, pngProof(), true, undefined, other.endsAt!.getTime() + 1)).toEqual({
+      ok: false,
+      reason: "submissions_closed",
+    });
+
+    // Started on time but still going well past the grace: refused with its own reason, so a request can't be held
+    // open to keep editing, and the team is told what happened.
+    const stale = await makeEvent({ teamSize: 3, endsAt: offMinute(Date.now() - UPLOAD_GRACE_MS - 1_000) });
+    const [slow] = await makeFullTeam(stale);
+    expect(await upsertSubmission(db(), bucket(), stale, slow!, SAMPLE, pngProof(), true, undefined, stale.endsAt!.getTime() - 1)).toEqual({
+      ok: false,
+      reason: "upload_too_slow",
+    });
+  });
+
+  it("won't overwrite a teammate who saves between the check and the write, from a page opened on no draft", async () => {
+    const event = await makeEvent({ teamSize: 3 });
+    const [leader, mate] = await makeFullTeam(event);
+    // The leader's first save worked but the reply was lost, so the page still sends base "".
+    expect((await upsertSubmission(db(), bucket(), event, leader!, SAMPLE, pngProof(), false, undefined, Date.now(), "")).ok).toBe(true);
+    const real = db();
+    const racing = Object.create(real) as typeof real;
+    const batch = real.batch.bind(real);
+    racing.batch = (async (...args: Parameters<typeof batch>) => {
+      // A teammate saves after the leader's row was checked as their own, just before the leader's write.
+      await upsertSubmission(real, bucket(), event, mate!, { ...SAMPLE, about: "The teammate's answer, saved in between." }, null, false);
+      return batch(...args);
+    }) as unknown as typeof batch;
+    expect(await upsertSubmission(racing, bucket(), event, leader!, SAMPLE, null, true, undefined, Date.now(), "")).toEqual({
+      ok: false,
+      reason: "changed_since",
+    });
+    expect((await getMySubmission(db(), event, leader!)).submission).toMatchObject({
+      about: "The teammate's answer, saved in between.",
+      finalizedAt: null,
+    });
+  });
+
+  it("won't lock a team that lost a member while the final submission was on its way", async () => {
+    for (const hasDraft of [false, true]) {
+      const event = await makeEvent({ teamSize: 3, endsAt: new Date(Date.now() + 86_400_000) });
+      const [leader, , leaving] = await makeFullTeam(event);
+      if (hasDraft) expect((await upsertSubmission(db(), bucket(), event, leader!, SAMPLE, pngProof(), false)).ok).toBe(true);
+      // The member leaves after the team was checked as full, just before the lock is written.
+      const real = db();
+      const racing = Object.create(real) as typeof real;
+      const batch = real.batch.bind(real);
+      racing.batch = (async (...args: Parameters<typeof batch>) => {
+        await real.delete(teamMembers).where(eq(teamMembers.userId, leaving!.id));
+        return batch(...args);
+      }) as unknown as typeof batch;
+      expect(await upsertSubmission(racing, bucket(), event, leader!, SAMPLE, pngProof(), true)).toEqual({ ok: false, reason: "team_not_full" });
+      const [row] = await listSubmissions(db(), event.id);
+      expect(row?.finalizedAt ?? null).toBeNull();
+      expect(row?.hasScreenshot).toBe(true);
+    }
+  });
+
+  it("won't lock a team whose member's screenshot was rejected while the final submission was on its way", async () => {
+    const event = await makeEvent({ teamSize: 3, endsAt: new Date(Date.now() + 86_400_000) });
+    const [leader, member] = await makeFullTeam(event);
+    expect((await upsertSubmission(db(), bucket(), event, leader!, SAMPLE, pngProof(), false)).ok).toBe(true);
+    const real = db();
+    const racing = Object.create(real) as typeof real;
+    const batch = real.batch.bind(real);
+    racing.batch = (async (...args: Parameters<typeof batch>) => {
+      await real.update(participants).set({ proofStatus: "rejected" }).where(eq(participants.userId, member!.id));
+      return batch(...args);
+    }) as unknown as typeof batch;
+    expect(await upsertSubmission(racing, bucket(), event, leader!, SAMPLE, null, true)).toEqual({ ok: false, reason: "team_on_hold" });
+    expect((await listSubmissions(db(), event.id))[0]?.finalizedAt).toBeNull();
+  });
+
+  it("ignores a rejection made after the deadline for a final submission still uploading", async () => {
+    let endsAt = Date.now() - 60_000;
+    if (endsAt % 60_000 === 0) endsAt += 1;
+    const event = await makeEvent({ teamSize: 3, endsAt: new Date(endsAt) });
+    const [leader, mate] = await makeFullTeam(event);
+    const row = (await listParticipants(db(), event)).find((r) => r.googleEmail === mate!.email)!;
+    expect(await reviewProof(db(), event, actor(await makeUser()), row.id, "rejected", row.proofVersion)).toMatchObject({
+      value: { fixable: false },
+    });
+    // Pressed 10 seconds before the deadline; the upload lands after the rejection.
+    const result = await upsertSubmission(db(), bucket(), event, leader!, SAMPLE, pngProof(), true, undefined, endsAt - 10_000);
+    expect(result.ok).toBe(true);
+  });
+
+  it("won't let a form opened on an older version replace a teammate's newer save", async () => {
+    const event = await makeEvent({ teamSize: 3 });
+    const [leader, mate] = await makeFullTeam(event);
+    const save = (who: typeof leader, base: string | undefined, finalize = false, input = SAMPLE) =>
+      upsertSubmission(db(), bucket(), event, who!, input, null, finalize, undefined, Date.now(), base);
+
+    const first = await upsertSubmission(db(), bucket(), event, leader!, SAMPLE, pngProof(), false, undefined, Date.now(), "");
+    if (!first.ok) throw new Error("first save failed");
+    const opened = first.value.submission.updatedAt;
+    // A form opened before any draft existed can't overwrite the one that now does.
+    expect(await save(mate, "")).toEqual({ ok: false, reason: "changed_since" });
+
+    const newer = await save(mate, opened, false, { ...SAMPLE, about: "The teammate's better answer, written at 23:30." });
+    expect(newer.ok).toBe(true);
+    // The leader's page still shows the older version: refused, even for Final submission.
+    expect(await save(leader, opened, true)).toEqual({ ok: false, reason: "changed_since" });
+    expect((await getMySubmission(db(), event, leader!)).submission).toMatchObject({
+      about: "The teammate's better answer, written at 23:30.",
+      finalizedAt: null,
+    });
+    // Older pages that send no version still work.
+    expect((await save(leader, undefined)).ok).toBe(true);
+  });
+
+  it("never blocks a person's own next save when the reply to their last one was lost", async () => {
+    const event = await makeEvent({ teamSize: 3 });
+    const [leader, mate] = await makeFullTeam(event);
+    // The first save works, but the phone never hears back, so it still thinks there is no draft.
+    expect((await upsertSubmission(db(), bucket(), event, leader!, SAMPLE, pngProof(), false, undefined, Date.now(), "")).ok).toBe(true);
+    expect((await upsertSubmission(db(), bucket(), event, leader!, SAMPLE, null, false, undefined, Date.now(), "")).ok).toBe(true);
+    expect((await upsertSubmission(db(), bucket(), event, leader!, SAMPLE, null, true, undefined, Date.now(), "")).ok).toBe(true);
+    expect((await getMySubmission(db(), event, mate!)).submission!.finalizedAt).not.toBeNull();
+  });
+
+  it("never blocks a person's own save when a later reply was lost, from any version", async () => {
+    const event = await makeEvent({ teamSize: 3 });
+    const [leader] = await makeFullTeam(event);
+    const first = await upsertSubmission(db(), bucket(), event, leader!, SAMPLE, pngProof(), false, undefined, Date.now(), "");
+    if (!first.ok) throw new Error("first save failed");
+    const t1 = first.value.submission.updatedAt;
+    await new Promise((r) => setTimeout(r, 2));
+    // Saved from t1, but the reply was lost, so the phone still holds t1.
+    expect((await upsertSubmission(db(), bucket(), event, leader!, SAMPLE, null, false, undefined, Date.now(), t1)).ok).toBe(true);
+    await new Promise((r) => setTimeout(r, 2));
+    expect((await upsertSubmission(db(), bucket(), event, leader!, SAMPLE, null, false, undefined, Date.now(), t1)).ok).toBe(true);
+    expect((await upsertSubmission(db(), bucket(), event, leader!, SAMPLE, null, true, undefined, Date.now(), t1)).ok).toBe(true);
+  });
+
+  it("lets only one of two saves made from the same version through", async () => {
+    const event = await makeEvent({ teamSize: 3 });
+    const [leader, mate] = await makeFullTeam(event);
+    const first = await upsertSubmission(db(), bucket(), event, leader!, SAMPLE, pngProof(), false, undefined, Date.now(), "");
+    if (!first.ok) throw new Error("first save failed");
+    const base = first.value.submission.updatedAt;
+    // Let a millisecond pass so the two saves can't share the stored time.
+    await new Promise((r) => setTimeout(r, 2));
+    const results = await Promise.all(
+      [leader, mate].map((who) => upsertSubmission(db(), bucket(), event, who!, SAMPLE, null, false, undefined, Date.now(), base)),
+    );
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.filter((r) => !r.ok)).toEqual([{ ok: false, reason: "changed_since" }]);
+  });
+
+  it("locks exactly once when the whole team presses Final submission together", async () => {
+    const event = await makeEvent({ teamSize: 3, endsAt: new Date(Date.now() + 86_400_000) });
+    const team = await makeFullTeam(event);
+    const results = await Promise.all([...team, ...team].map((p) => upsertSubmission(db(), bucket(), event, p, SAMPLE, pngProof(), true)));
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.filter((r) => !r.ok).every((r) => !r.ok && r.reason === "already_finalized")).toBe(true);
+    const listed = await bucket().list({ prefix: `submissions/${event.id}/` });
+    expect(listed.objects).toHaveLength(1);
   });
 
   it("allows finalizing directly on the first submission", async () => {

@@ -1,5 +1,6 @@
 import type { BulkEmail } from "../../../shared/registrations";
 import { and, asc, count, eq, gt, ne, sql } from "drizzle-orm";
+import { beatDeadline, deadlineEnd } from "../../../shared/events";
 import type { Db } from "../../db";
 import type { InvitePreview, MyRegistration, ParticipantRow, RegisterInput, RegistrationStats } from "../../../shared/registrations";
 import { user } from "../auth/schema";
@@ -37,8 +38,9 @@ const no = (reason: Refusal): Outcome<never> => ({ ok: false, reason });
 
 const isOpen = (event: Event) => event.status === "live" && event.registrationOpen;
 
-/** A rejected screenshot can be fixed until the hackathon ends, even after registration closes. */
-const canFixProof = (event: Event) => event.status === "live" && (!event.endsAt || Date.now() <= event.endsAt.getTime());
+/** A rejected screenshot can be fixed until the hackathon ends, even after registration closes. Judged, like a
+ * submission, by when the upload reached us, so a team on hold can still be freed at 11:59 pm on slow data. */
+const canFixProof = (event: Event, startedAt: number) => event.status === "live" && beatDeadline(event.endsAt, startedAt);
 
 /** No 0/O or 1/I, so codes read out loud or typed from a screenshot still work. */
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -110,8 +112,15 @@ export async function register(
 }
 
 /** A new screenshot goes back to "pending". An approved one can't be replaced. */
-export async function replaceProof(db: Db, bucket: R2Bucket, event: Event, person: SessionUser, proof: ProofFile): Promise<Outcome> {
-  if (!canFixProof(event)) return no("uploads_closed");
+export async function replaceProof(
+  db: Db,
+  bucket: R2Bucket,
+  event: Event,
+  person: SessionUser,
+  proof: ProofFile,
+  startedAt = Date.now(),
+): Promise<Outcome> {
+  if (!canFixProof(event, startedAt)) return no("uploads_closed");
   const current = await db
     .select({ id: participants.id, key: participants.proofKey, status: participants.proofStatus })
     .from(participants)
@@ -148,18 +157,24 @@ export async function reviewProof(
   participantId: string,
   status: "approved" | "rejected",
   proofVersion: string | null,
-): Promise<Outcome<{ reopened: boolean }>> {
+): Promise<Outcome<{ reopened: boolean; fixable: boolean }>> {
   const key = proofVersion === null ? null : proofKeyFor(event.id, proofVersion);
+  // After the deadline nobody can send a new screenshot or submit again, so a rejection must not turn a final
+  // submission back into a draft: that would drop the team from judging for good.
+  const fixable = event.status === "live" && (!event.endsAt || Date.now() <= deadlineEnd(event.endsAt));
   const statements = [
     db.$client
       .prepare(
-        `UPDATE participants SET proof_status = ?, proof_reviewed_by = ?, proof_reviewed_at = ?
+        // Pressing the same decision again keeps the first time: a rejection from before the deadline must
+        // stay one, or it would stop holding the team (see holdCutoff in projects/service.ts).
+        `UPDATE participants SET proof_reviewed_by = CASE WHEN proof_status = ? THEN proof_reviewed_by ELSE ? END,
+           proof_reviewed_at = CASE WHEN proof_status = ? THEN proof_reviewed_at ELSE ? END, proof_status = ?
          WHERE id = ? AND event_id = ? AND user_id != ? AND proof_key IS ?`,
       )
-      .bind(status, reviewer.id, Date.now(), participantId, event.id, reviewer.id, key),
+      .bind(status, reviewer.id, status, Date.now(), status, participantId, event.id, reviewer.id, key),
     auditEntryIfChanged(db, reviewer, "proof.review", event.id, { type: "participant", id: participantId }, { status }),
   ];
-  if (status === "rejected") {
+  if (status === "rejected" && fixable) {
     // A team that made its final submission before anyone checked its screenshots goes back to a draft, kept as is,
     // until the person sends a real one. Runs in the same batch, and only if the review above matched.
     statements.push(
@@ -175,7 +190,7 @@ export async function reviewProof(
     );
   }
   const [updated, , reopened] = await db.$client.batch(statements);
-  if (updated!.meta.changes > 0) return ok({ reopened: (reopened?.meta.changes ?? 0) > 0 });
+  if (updated!.meta.changes > 0) return ok({ reopened: (reopened?.meta.changes ?? 0) > 0, fixable });
 
   const row = await db
     .select({ userId: participants.userId })

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, getTableColumns, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, isNull, or, sql } from "drizzle-orm";
 import type {
   AdminTeamMember,
   AdminTeamOverview,
@@ -7,6 +7,7 @@ import type {
   SubmissionInput,
   TeamSubmission,
 } from "../../../shared/projects";
+import { deadlineCheck, deadlineEnd } from "../../../shared/events";
 import type { Db } from "../../db";
 import type { JudgingSheetRow } from "../../lib/googleSheets";
 import { imageExtension, putUploadedImage, type UploadedImage } from "../../lib/images";
@@ -20,16 +21,24 @@ import { submissions } from "./schema";
 type Event = typeof events.$inferSelect;
 type SubmissionRow = typeof submissions.$inferSelect;
 
-export type Refusal = "not_in_team" | "team_not_full" | "submissions_closed" | "screenshot_required" | "already_finalized" | "team_on_hold";
+export type Refusal =
+  | "not_in_team"
+  | "team_not_full"
+  | "submissions_closed"
+  | "upload_too_slow"
+  | "screenshot_required"
+  | "already_finalized"
+  | "changed_since"
+  | "save_raced"
+  | "team_on_hold";
 export type Outcome<T = void> = { ok: true; value: T } | { ok: false; reason: Refusal };
 
 const ok = <T>(value: T): Outcome<T> => ({ ok: true, value });
 const no = (reason: Refusal): Outcome<never> => ({ ok: false, reason });
 
-function submissionsOpen(event: Event): boolean {
-  if (event.status !== "live") return false;
-  if (event.endsAt && Date.now() > event.endsAt.getTime()) return false;
-  return true;
+/** `startedAt` is when the request reached us; the deadline is judged by that, not by when the upload ended. */
+function submissionWindow(event: Event, startedAt = Date.now()): "open" | "closed" | "too_slow" {
+  return event.status === "live" ? deadlineCheck(event.endsAt, startedAt) : "closed";
 }
 
 function toDto(row: SubmissionRow, teamName: string): TeamSubmission {
@@ -51,8 +60,16 @@ function toDto(row: SubmissionRow, teamName: string): TeamSubmission {
   };
 }
 
+/**
+ * Rejections made after the deadline are only recorded (SEC-16): they can't be fixed any more, so they must not
+ * hold a final submission that is still uploading. Only rejections up to this moment count.
+ */
+function holdCutoff(event: Event): number {
+  return event.endsAt ? deadlineEnd(event.endsAt) : Number.MAX_SAFE_INTEGER;
+}
+
 /** The person's team, its size and its submission (if any) in one D1 round trip (SPEED-1). */
-async function loadTeamForUser(db: Db, eventId: string, userId: string) {
+async function loadTeamForUser(db: Db, eventId: string, userId: string, cutoff = Number.MAX_SAFE_INTEGER) {
   const row = await db
     .select({
       teamId: teams.id,
@@ -61,7 +78,8 @@ async function loadTeamForUser(db: Db, eventId: string, userId: string) {
       // Members whose signup screenshot an organizer rejected, as a JSON array of [userId, name].
       rejected: sql<string>`(SELECT json_group_array(json_array(p.user_id, p.full_name)) FROM team_members m
         JOIN participants p ON p.user_id = m.user_id AND p.event_id = m.event_id
-        WHERE m.team_id = ${teams.id} AND p.proof_status = 'rejected')`,
+        WHERE m.team_id = ${teams.id} AND p.proof_status = 'rejected'
+          AND (p.proof_reviewed_at IS NULL OR p.proof_reviewed_at <= ${cutoff}))`,
       submission: getTableColumns(submissions),
     })
     .from(teamMembers)
@@ -85,12 +103,12 @@ function holdOf(rejectedJson: string | null, userId: string): MySubmissionRespon
 }
 
 export async function getMySubmission(db: Db, event: Event, person: SessionUser): Promise<MySubmissionResponse> {
-  const team = await loadTeamForUser(db, event.id, person.id);
+  const team = await loadTeamForUser(db, event.id, person.id, holdCutoff(event));
   if (!team) return { submission: null, teamName: null, canSubmit: false, reason: "not_in_team", onHold: null };
 
   const existing = team.submission;
   const isFull = team.memberCount >= event.teamSize;
-  const open = submissionsOpen(event);
+  const open = submissionWindow(event) === "open";
   const finalized = Boolean(existing?.finalizedAt);
   const reason = !isFull ? "team_not_full" : finalized ? "already_finalized" : !open ? "submissions_closed" : null;
 
@@ -112,14 +130,27 @@ export async function upsertSubmission(
   screenshot: UploadedImage | null,
   finalize = false,
   onDeleteStaleKey?: (key: string) => void,
+  startedAt = Date.now(),
+  base?: string | null,
 ): Promise<Outcome<{ submission: TeamSubmission; created: boolean }>> {
-  const team = await loadTeamForUser(db, event.id, person.id);
+  const cutoff = holdCutoff(event);
+  const team = await loadTeamForUser(db, event.id, person.id, cutoff);
   if (!team) return no("not_in_team");
   if (team.memberCount < event.teamSize) return no("team_not_full");
-  if (!submissionsOpen(event)) return no("submissions_closed");
+  const when = submissionWindow(event, startedAt);
+  if (when !== "open") return no(when === "too_slow" ? "upload_too_slow" : "submissions_closed");
 
   let existing = team.submission;
   if (existing?.finalizedAt) return no("already_finalized");
+  // `base` is the saved version the form was opened on ("" for none). A form left open must not replace newer
+  // text a teammate saved, which Final submission would then lock. If this person made the last save, it goes
+  // through: their own save whose reply was lost on a bad network must never block their next one.
+  // Older pages send no base and aren't checked.
+  const seen = (v: Date | null | undefined) => (v ? v.toISOString() : "");
+  const checkBase = base !== undefined && base !== null;
+  const teammateSaved = (row: { updatedAt: Date; submittedByUserId: string } | null | undefined) =>
+    Boolean(row) && row!.submittedByUserId !== person.id && seen(row!.updatedAt) !== base;
+  if (checkBase && teammateSaved(existing)) return no("changed_since");
   if (!existing && !screenshot) return no("screenshot_required");
   // Drafts are fine; only the final submission waits for every screenshot to be fixed (SEC-2: checked here, not in the browser).
   if (finalize && holdOf(team.rejected, person.id)) return no("team_on_hold");
@@ -145,40 +176,78 @@ export async function upsertSubmission(
     updatedAt: now,
   };
 
+  let created = false;
   if (!existing) {
     try {
+      // Saved as a draft first; a final submission then locks it below, where the full-team check is atomic.
       const [row] = await db
         .insert(submissions)
-        .values({ id: crypto.randomUUID(), eventId: event.id, teamId: team.teamId, screenshotKey: newKey!, createdAt: now, ...fields })
+        .values({ id: crypto.randomUUID(), eventId: event.id, teamId: team.teamId, screenshotKey: newKey!, createdAt: now, ...fields, finalizedAt: null })
         .returning();
-      return ok({ submission: toDto(row!, team.teamName), created: true });
+      if (!finalize) return ok({ submission: toDto(row!, team.teamName), created: true });
+      existing = row!;
+      created = true;
     } catch (err) {
       if (!isUniqueViolation(err)) {
         await dropNewFile();
         throw err;
       }
-      // A teammate saved first. Carry on as an edit of their draft.
+      // A teammate saved first. Carry on as an edit of their draft, unless this form never saw it.
       existing = (await db.select().from(submissions).where(and(eq(submissions.eventId, event.id), eq(submissions.teamId, team.teamId))).get()) ?? null;
       if (!existing) {
         await dropNewFile();
         throw err;
+      }
+      if (checkBase && teammateSaved(existing)) {
+        await dropNewFile();
+        return no("changed_since");
       }
     }
   }
 
   // Read the file being replaced in the same transaction as the update, so when two teammates save at
   // once each removes exactly the file it replaced and none is left behind in R2.
-  const keyNow = db.select({ key: submissions.screenshotKey }).from(submissions).where(eq(submissions.id, existing.id));
+  const keyNow = db
+    .select({
+      key: submissions.screenshotKey,
+      finalizedAt: submissions.finalizedAt,
+      updatedAt: submissions.updatedAt,
+      submittedByUserId: submissions.submittedByUserId,
+    })
+    .from(submissions)
+    .where(eq(submissions.id, existing.id));
+  // At the moment it locks, the team must still be full with no rejected screenshot: a member leaving or an
+  // organizer rejecting at the same instant can't slip through. Drafts don't need either.
+  const lockable = finalize
+    ? sql`(SELECT COUNT(*) FROM team_members m WHERE m.team_id = ${team.teamId}) >= ${event.teamSize}
+        AND NOT EXISTS (SELECT 1 FROM team_members m JOIN participants p ON p.user_id = m.user_id AND p.event_id = m.event_id
+          WHERE m.team_id = ${team.teamId} AND p.proof_status = 'rejected'
+            AND (p.proof_reviewed_at IS NULL OR p.proof_reviewed_at <= ${cutoff}))`
+    : undefined;
+  // Checked again in the write itself, so a teammate saving at the same moment can't be overwritten.
+  // Opened on no draft (base ""): the row this save edits must still be this person's own.
+  const unchanged =
+    checkBase && !created
+      ? base
+        ? or(eq(submissions.updatedAt, new Date(base)), eq(submissions.submittedByUserId, person.id))
+        : eq(submissions.submittedByUserId, person.id)
+      : undefined;
   const update = db
     .update(submissions)
     .set(newKey ? { ...fields, screenshotKey: newKey } : fields)
-    .where(and(eq(submissions.id, existing.id), isNull(submissions.finalizedAt)))
+    .where(and(eq(submissions.id, existing.id), isNull(submissions.finalizedAt), lockable, unchanged))
     .returning();
   const [[before], [row]] = await db.batch([keyNow, update]);
 
   if (!row) {
-    await dropNewFile();
-    return no("already_finalized");
+    // A new row still points at the new file, so keep it.
+    if (!created) await dropNewFile();
+    if (before?.finalizedAt) return no("already_finalized");
+    if (unchanged && teammateSaved(before)) return no("changed_since");
+    // Something changed after the first check; say what.
+    const now = await loadTeamForUser(db, event.id, person.id, cutoff);
+    if (!now || now.memberCount < event.teamSize) return no("team_not_full");
+    return no(holdOf(now.rejected, person.id) ? "team_on_hold" : "save_raced");
   }
 
   const oldKey = before?.key;
@@ -186,7 +255,7 @@ export async function upsertSubmission(
     if (onDeleteStaleKey) onDeleteStaleKey(oldKey);
     else await bucket.delete(oldKey);
   }
-  return ok({ submission: toDto(row, team.teamName), created: false });
+  return ok({ submission: toDto(row, team.teamName), created });
 }
 
 export async function readMyScreenshot(db: Db, bucket: R2Bucket, eventId: string, person: SessionUser): Promise<R2ObjectBody | null> {

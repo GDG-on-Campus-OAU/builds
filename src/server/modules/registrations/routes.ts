@@ -1,6 +1,7 @@
+import { deadlineEnd } from "../../../shared/events";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { BULK_EMAILS, createTeamSchema, deadlineEmailSchema, joinTeamSchema, type BulkEmail, PROOF_MAX_BYTES, registerSchema, reviewProofSchema } from "../../../shared/registrations";
+import { BULK_EMAILS, createTeamSchema, deadlineEmailSchema, joinTeamSchema, type BulkEmail, PROOF_MAX_BYTES, registerSchema, registrationProblem, reviewProofSchema } from "../../../shared/registrations";
 import { getDb } from "../../db";
 import type { AppEnv } from "../../env";
 import { fail, readJson } from "../../lib/http";
@@ -114,9 +115,15 @@ registrationRoutes.post("/", proofBodyLimit, async (c) => {
   const event = await loadEvent(c);
   if (!event) return fail(c, 404, "not_found", NO_EVENT);
   const form = await readForm(c);
-  const input = registerSchema.safeParse(form ?? {});
-  if (!input.success) return fail(c, 400, "invalid_input", "Check your details and try again.");
-  const proof = await readProof(form?.proof);
+  if (!form) return fail(c, 400, "invalid_input", "Your form didn't reach us in full. Check your connection and try again.");
+  const input = registerSchema.safeParse(form);
+  if (!input.success) {
+    // Only the field's name is logged, never what the person typed.
+    const problem = registrationProblem(input.error);
+    logEvent("registrations", "invalid_registration", { event: event.slug, field: problem.field }, "warn");
+    return fail(c, 400, "invalid_input", problem.message);
+  }
+  const proof = await readProof(form.proof);
   const result = await register(getDb(c.env), c.env.PROOFS, event, c.get("user")!, input.data, proof);
   if (!result.ok) return refuse(c, result.reason);
   logEvent("registrations", "registered", { event: event.slug });
@@ -133,9 +140,11 @@ registrationRoutes.post("/", proofBodyLimit, async (c) => {
 registrationRoutes.post("/proof", proofBodyLimit, async (c) => {
   const event = await loadEvent(c);
   if (!event) return fail(c, 404, "not_found", NO_EVENT);
-  const proof = await readProof((await readForm(c))?.proof);
+  const form = await readForm(c);
+  if (!form) return fail(c, 400, "invalid_input", "Your form didn't reach us in full. Check your connection and try again.");
+  const proof = await readProof(form.proof);
   if (!proof) return fail(c, 400, "invalid_input", BAD_PROOF);
-  const result = await replaceProof(getDb(c.env), c.env.PROOFS, event, c.get("user")!, proof);
+  const result = await replaceProof(getDb(c.env), c.env.PROOFS, event, c.get("user")!, proof, c.get("receivedAt"));
   if (!result.ok) return refuse(c, result.reason);
   return c.json({ ok: true });
 });
@@ -221,7 +230,8 @@ registrationRoutes.post("/proofs/:participantId/review", requirePermission("proo
   const result = await reviewProof(db, event, reviewer, participantId, input.status, input.proofVersion);
   if (!result.ok) return refuse(c, result.reason);
   logEvent("registrations", "proof reviewed", { event: event.slug, status: input.status, reopened: result.value.reopened });
-  if (input.status === "rejected") {
+  // After the deadline the person can't fix it any more, so an email asking them to would only mislead.
+  if (input.status === "rejected" && result.value.fixable) {
     // After the response, so a slow mail service never slows the review. The key stops a second click re-sending.
     runInBackground(c, "email", async () => {
       const people = await rejectionRecipients(db, event, participantId);
@@ -242,7 +252,8 @@ type EventRow = NonNullable<Awaited<ReturnType<typeof loadEvent>>>;
 
 /** Builds one bulk email for a person: the deadline countdown, the keep-building nudge or the last-day reminder. */
 function bulkMessage(c: Context<AppEnv>, event: EventRow & { endsAt: Date }, kind: BulkEmail, now: Date) {
-  const base = { ...emailEvent(c, event), slug: event.slug, deadline: event.endsAt, now };
+  // The end of the deadline minute, like submissions (SEC-16), so "hours left" matches what the site accepts.
+  const base = { ...emailEvent(c, event), slug: event.slug, deadline: new Date(deadlineEnd(event.endsAt)), now };
   if (kind === "deadline") return (person: { name: string; email: string }) => deadlineEmail({ ...base, person });
   const item = event.content.schedule.find((s) => /winner/i.test(s.title));
   const winners = item ? { title: item.title, at: new Date(item.at), url: item.url } : null;
@@ -274,7 +285,7 @@ registrationRoutes.post("/deadline-email", requirePermission("email:send", event
   const input = await readJson(c, deadlineEmailSchema);
   if (!input) return fail(c, 400, "invalid_input", "That request doesn't look right.");
   const now = new Date();
-  if (!event.endsAt || event.endsAt.getTime() <= now.getTime()) {
+  if (!event.endsAt || deadlineEnd(event.endsAt) <= now.getTime()) {
     return fail(c, 409, "conflict", "The deadline has passed, so there's nothing to count down to.");
   }
   if (!isEmailConfigured(c.env)) return fail(c, 503, "server_error", "Email isn't set up on this site yet.");

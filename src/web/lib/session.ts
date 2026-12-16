@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { roleHasPermission, type MyRole, type Permission } from "../../shared/access";
 import { api } from "./api";
+import { clearAllLocalDrafts, deviceStore } from "./localDraft";
 
 export type Me = { id: string; name: string; email: string; image: string | null; roles: MyRole[] };
 
@@ -64,6 +65,7 @@ export function useSignOut() {
   const client = useQueryClient();
   return async () => {
     client.setQueryData(["me"], null);
+    clearAllLocalDrafts(deviceStore());
     for (const key of PRIVATE_QUERY_KEYS) {
       client.removeQueries({ queryKey: [key] });
     }

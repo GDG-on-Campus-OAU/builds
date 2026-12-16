@@ -16,7 +16,7 @@ import type { EventDetail } from "../../shared/events";
 import { Icon } from "../components/Icon";
 import { ApiError, safeErrorMessage } from "../lib/api";
 import { useCurrentEvent, useMyRegistration } from "../lib/events";
-import { formatDay, formatRange } from "../lib/format";
+import { formatDay, formatRange, formatTime } from "../lib/format";
 import { hasPermission, useMe } from "../lib/session";
 import { NotFound } from "./NotFound";
 
@@ -616,7 +616,7 @@ function PrizesSection({ event }: { event: EventDetail }) {
 function FaqSection({ event }: { event: EventDetail }) {
   const [openIndex, setOpenIndex] = useState<number | null>(0);
   const partnerName = event.partnerSignup?.name ?? "the partner";
-  const deadline = event.endsAt ? `${formatDay(event.endsAt)} at 11:59 PM` : "the published submission deadline";
+  const deadline = event.endsAt ? `${formatDay(event.endsAt)} at ${formatTime(event.endsAt)}` : "the published submission deadline";
 
   const items = [
     {

@@ -11,7 +11,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ROLE_LABELS, type Role } from "../../shared/access";
-import type { EventDetail } from "../../shared/events";
+import { deadlineEnd, type EventDetail } from "../../shared/events";
 import type { AdminTeamOverview } from "../../shared/projects";
 import type { BulkEmail, ParticipantRow, ProofStatus } from "../../shared/registrations";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -193,6 +193,8 @@ function ProofViewer({
   const review = useReviewProof(event.slug);
   const [brokenId, setBrokenId] = useState<string | null>(null);
   const broken = brokenId === row.id;
+  // Same rule as the server: after the deadline a rejection is only recorded. Read once when the panel opens.
+  const [pastDeadline] = useState(() => event.endsAt !== null && Date.now() > deadlineEnd(new Date(event.endsAt)));
 
   function attachDialog(el: HTMLDialogElement | null) {
     dialog.current = el;
@@ -283,7 +285,10 @@ function ProofViewer({
             </p>
           ) : (
             <p className="text-xs text-ink-muted">
-              Rejecting emails their team and holds their submission, even a final one.<span className="hidden sm:inline"> Press A to approve, R to reject.</span>
+              {pastDeadline
+                ? "The deadline has passed, so a rejection is only recorded: no email, and final submissions stay locked."
+                : "Rejecting emails their team and holds their submission, even a final one."}
+              <span className="hidden sm:inline"> Press A to approve, R to reject.</span>
             </p>
           )}
         </div>

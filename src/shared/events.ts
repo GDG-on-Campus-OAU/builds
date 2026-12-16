@@ -145,3 +145,27 @@ export type EventDetail = EventSummary & {
   /** True when the person asking can manage this event. Only for showing buttons; the server checks again. */
   canManage: boolean;
 };
+
+/**
+ * How long an upload that reached us before the deadline may take to finish. On slow 2G a 1 MB screenshot takes
+ * about 4 minutes, and a team that pressed Submit in time must not lose to that. A minute less than the browser's own limit
+ * (UPLOAD_TIMEOUT_MS in web/lib/api.ts), and still bounded, so a request can't be held open for long after.
+ */
+export const UPLOAD_GRACE_MS = 5 * 60_000;
+
+/**
+ * A deadline set to the minute ("11:59 pm", stored as 23:59:00.000) lasts to the end of that minute, as the site
+ * promises: a tap at 23:59:30 still counts. A deadline with seconds is taken exactly.
+ */
+export const deadlineEnd = (endsAt: Date) => (endsAt.getTime() % 60_000 === 0 ? endsAt.getTime() + 59_999 : endsAt.getTime());
+
+/** Whether a request that reached us at `startedAt` beat the deadline, and if so whether its upload overran the grace. */
+export function deadlineCheck(endsAt: Date | null, startedAt: number, now = Date.now()): "open" | "closed" | "too_slow" {
+  if (!endsAt) return "open";
+  const end = deadlineEnd(endsAt);
+  if (startedAt > end) return "closed";
+  return now <= end + UPLOAD_GRACE_MS ? "open" : "too_slow";
+}
+
+/** True if a request that reached us at `startedAt` beat the deadline and its upload hasn't overrun the grace. */
+export const beatDeadline = (endsAt: Date | null, startedAt: number, now = Date.now()) => deadlineCheck(endsAt, startedAt, now) === "open";
