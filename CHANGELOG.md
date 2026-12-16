@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### Fixed
+- Deadline night on phones. A team whose submission reaches the site before the end of 11:59 pm is no longer refused because a slow network delivered the screenshot after it: the deadline counts from when the request reached us, and the upload then has 5 minutes to finish. The browser waits a minute longer than that, so if the upload still overruns, the team sees "You pressed the button in time, but your connection was too slow to finish before the deadline. Tell the organizers in the WhatsApp group." and the form keeps their answers.
+- "11:59 pm" now means the whole minute: a deadline stored to the minute (23:59:00) stays open until 23:59:59, as the site says. Before, a team tapping Submit at 23:59:30 was refused. The same rule covers replacing a rejected signup screenshot, which is also judged by when the upload reached us.
+- A final submission can no longer lock a team that lost a member, or had a screenshot rejected, at the same moment: both checks are now part of the statement that locks it.
+- The FAQ shows the event's real deadline time instead of a fixed "11:59 PM", and the countdown image and deadline email count to the end of 11:59 too.
+- Team member rows no longer mix up two teammates with the same name.
+- A page left open can no longer overwrite a teammate's newer save (and then lock it with Final submission). The save is refused with "A teammate saved changes after you opened this page", and the typed answers stay on screen to copy, with a "Load their version" button that brings in the newer answers at once, so there is still time to submit. Coming back to the page also fetches the newest saved version. A person's own saves never block each other, so a save whose reply was lost doesn't stop the next one.
+- Pressing reject again on an already rejected screenshot keeps the first review time, so a rejection from before the deadline still counts.
+- A page left open from before a new version of the site reloads itself once instead of showing an error when you move to another page. If a page still can't load, it says so in plain words with a Try again button.
+- The project form stays on screen, with everything typed, when a background refresh fails on a bad connection. If the page can't load the project at all, it offers a Try again button. Near the deadline, an upload that never got an answer says to try again if there is still time, and otherwise to tell the organizers in the WhatsApp group. After a save with no answer the page checks what landed, so a final submission that went through shows as submitted.
+- While a teammate's rejected screenshot holds the team, the project page checks every 20 seconds, so Final submission opens soon after it is fixed.
+- After the deadline, a rejected signup screenshot no longer offers an upload that would be refused.
+- A save that is still uploading at 11:59 pm keeps its form on screen, even if the page refreshes and sees the deadline has passed.
+- A screenshot rejection made after the deadline no longer blocks a final submission that was still uploading.
+- If a registration, new team or join worked but the reply was lost, trying again now moves the page on instead of showing "already registered".
+- Rejecting a signup screenshot after the deadline no longer turns the team's final submission back into a draft (which would have dropped it from judging for good, with no way to fix it). The rejection is recorded, the submission stays locked, and no "upload a new one" email goes out.
+- Uploading a new signup screenshot over a dropped connection says "Your form didn't reach us in full" instead of asking for a valid image.
+- Typed answers on the submit form are kept on the phone until they are saved. Low-end phones often reload the page after the photo picker, and a sign-in can run out while someone types; both used to wipe every answer. It comes back only if nobody has saved since, so an old phone copy can never replace newer saved text (from a teammate or the same person on a laptop). Text typed while a save is uploading is kept too. The copy is removed once saved, when the project locks, and on sign-out.
+- Save draft can't send twice while a screenshot is being shrunk: both buttons are busy from the tap.
+- Uploads give up after 6 minutes with "The upload is taking too long. Check your connection and try again." instead of spinning until the browser gives up.
+- When a save is refused because a teammate locked the project, the deadline passed, or the team is on hold, the page reloads its real state. A final submission whose reply got lost on a bad connection now shows as submitted on retry, instead of "locked".
+- A form that arrives cut off (lost signal mid-upload) now says "Your form didn't reach us in full. Check your connection and try again." instead of asking for the project name.
+- Refused saves are logged with their reason only, so a team's "it won't submit" can be traced.
+- Registration: phone numbers typed with spaces, dashes, dots or brackets (`0803-123-4567`, `+234 (0) 803 123 4567`) are accepted and stored as digits only, instead of failing, and an email with a stray space works. Errors name the field ("Check your phone number. Use digits only, like 0803 123 4567.") instead of "Check your details and try again", the page checks before uploading the screenshot, and the Register and Upload new screenshot buttons are busy from the tap so a double tap can't send twice. Invite codes typed in lower case work.
+
 ### Added
 - Last day email, a third option in Email everyone: the countdown and a reminder in Pidgin that a draft does not submit itself, plus the hangout link. It goes only to people whose team hasn't submitted, with its own 12-hour window.
 

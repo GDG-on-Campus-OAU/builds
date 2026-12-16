@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { eq } from "drizzle-orm";
 import { getDb } from "../src/server/db";
-import { user } from "../src/server/modules/auth/schema";
+import { session, user } from "../src/server/modules/auth/schema";
 import type { SessionUser } from "../src/server/modules/auth/session";
 import { GLOBAL_SCOPE } from "../src/server/modules/access/schema";
 import { roleEntry } from "../src/server/modules/access/service";
@@ -80,3 +80,13 @@ export async function giveRole(person: SessionUser, role: Role, eventId?: string
 }
 
 export const actor = (person: SessionUser) => ({ ...person, ip: null });
+
+/** A session cookie for `person`, signed the way Better Auth signs it, for tests that go through the real routes. */
+export async function signedInCookie(person: SessionUser): Promise<string> {
+  const token = crypto.randomUUID().replaceAll("-", "");
+  await db().insert(session).values({ id: crypto.randomUUID(), token, userId: person.id, expiresAt: new Date(Date.now() + 86_400_000) });
+  const secret = (env as unknown as { BETTER_AUTH_SECRET: string }).BETTER_AUTH_SECRET;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(token));
+  return `better-auth.session_token=${encodeURIComponent(`${token}.${btoa(String.fromCharCode(...new Uint8Array(sig)))}`)}`;
+}

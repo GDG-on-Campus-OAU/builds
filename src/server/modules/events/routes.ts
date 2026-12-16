@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { createEventSchema, replaceTracksSchema, updateEventSchema } from "../../../shared/events";
+import { createEventSchema, deadlineEnd, replaceTracksSchema, updateEventSchema } from "../../../shared/events";
 import { getDb } from "../../db";
 import type { AppEnv } from "../../env";
 import { countdownOptions, renderCountdown } from "../../lib/countdown";
@@ -97,7 +97,7 @@ eventRoutes.get("/:slug/countdown.gif", async (c) => {
   if (!event?.endsAt) return fail(c, 404, "not_found", "We couldn't find that event.");
   const options = countdownOptions((name) => c.req.query(name));
   const started = performance.now();
-  const { gif } = renderCountdown(event.endsAt.getTime(), Date.now(), options);
+  const { gif } = renderCountdown(deadlineEnd(event.endsAt), Date.now(), options);
   logEvent("events", "countdown drawn", { event: event.slug, ms: Math.round(performance.now() - started), bytes: gif.length });
   return new Response(gif, {
     status: 200,

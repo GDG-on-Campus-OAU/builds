@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { actor, bucket, db, details, makeEvent, makeUser, pngProof } from "../../../../test/helpers";
 import { auditLog } from "../access/schema";
 import { upsertSubmission } from "../projects/service";
+import { joinTeamSchema, registerSchema, registrationProblem } from "../../../shared/registrations";
 import { crc32 } from "../../lib/zip";
 import { events } from "../events/schema";
 import { sniffImage } from "./proofs";
@@ -42,6 +43,51 @@ async function teamCode(event: Awaited<ReturnType<typeof makeEvent>>, leader: Aw
   const mine = await getMyRegistration(db(), event, leader);
   return mine.team!.inviteCode;
 }
+
+describe("registration form", () => {
+  const base = { fullName: "Ada Obi", phone: "0803 123 4567", partnerEmail: "ada@example.com" };
+  const problem = (input: Record<string, string>) => {
+    const parsed = registerSchema.safeParse({ ...base, ...input });
+    if (parsed.success) throw new Error("expected a problem");
+    return registrationProblem(parsed.error);
+  };
+
+  it("accepts phone numbers the way people type them", () => {
+    const cases: Record<string, string> = {
+      "0803-123-4567": "08031234567",
+      "(0803) 123 4567": "08031234567",
+      "0803.123.4567": "08031234567",
+      "+234 803 123 4567": "+2348031234567",
+      "+234 (0) 803 123 4567": "+2348031234567",
+      "+234 0803 123 4567": "+2348031234567",
+      "234 0803 123 4567": "2348031234567",
+      "\u202a+234 803 123 4567\u202c": "+2348031234567",
+      "\u200e0803 123 4567": "08031234567",
+      "０８０３１２３４５６７": "08031234567",
+      "08031234567": "08031234567",
+    };
+    for (const [typed, stored] of Object.entries(cases)) {
+      const parsed = registerSchema.safeParse({ ...base, phone: typed });
+      expect(parsed.success && parsed.data.phone, typed).toBe(stored);
+    }
+  });
+
+  it("trims and lower-cases the email before checking it", () => {
+    const parsed = registerSchema.safeParse({ ...base, partnerEmail: "  Ada@Example.com " });
+    expect(parsed.success && parsed.data.partnerEmail).toBe("ada@example.com");
+  });
+
+  it("names the field that is wrong", () => {
+    expect(problem({ phone: "0803" })).toEqual({ field: "phone", message: "Check your phone number. Use digits only, like 0803 123 4567." });
+    expect(problem({ partnerEmail: "ada@" }).message).toBe("Check the email. It should look like name@example.com.");
+    expect(problem({ fullName: "A" }).message).toBe("Your full name needs at least 3 characters.");
+    expect(problem({ confirmedPartnerSignup: "yes" }).message).toBe("Tick the box to confirm you signed up with the link.");
+  });
+
+  it("accepts an invite code typed in lower case", () => {
+    expect(joinTeamSchema.safeParse({ code: " 4cu6zkua " })).toEqual({ success: true, data: { code: "4CU6ZKUA" } });
+  });
+});
 
 describe("register", () => {
   it("refuses when registration is closed or the event is a draft", async () => {

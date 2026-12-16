@@ -54,6 +54,10 @@ function useRegistrationAction<T>(slug: string, path: string) {
       // A new screenshot can lift the hold on the team's final submission.
       void client.invalidateQueries({ queryKey: ["submission", slug] });
     },
+    // A 409 usually means an earlier try worked but its reply was lost: reload so the page moves on.
+    onError: (err) => {
+      if (err instanceof ApiError && err.status === 409) void client.invalidateQueries({ queryKey: ["registration", slug] });
+    },
   });
 }
 
@@ -88,13 +92,39 @@ export function useMySubmission(slug: string, enabled: boolean) {
     queryKey: ["submission", slug],
     queryFn: () => api<MySubmissionResponse>(`${base(slug)}/submission`),
     enabled,
+    // While a teammate's screenshot holds the team, check every 20 s, so Final submission opens as soon as it's fixed.
+    // Only while the team could still submit: after the deadline nothing can change.
+    refetchInterval: (query) => (query.state.data?.onHold && query.state.data.canSubmit ? 20_000 : false),
+    // Coming back to the page always asks for the newest saved version in the background. If a teammate saved
+    // meanwhile, the server refuses a save from the older copy and the form offers "Load their version".
+    refetchOnMount: "always",
   });
 }
+
+/**
+ * What to reload after a refused save. Signed out meanwhile: the sign-in card (typed answers stay on the device).
+ * Locked by a teammate, closed, or on hold: the real state, so the page shows it. This also covers a final
+ * submission that went through but whose reply was lost: the retry gets 409 and the page shows it as submitted.
+ */
+export function refreshAfterSubmitError(err: unknown, slug: string): string[][] {
+  if (!(err instanceof ApiError)) return [];
+  if (err.status === 401) return [["me"]];
+  // 0 = no answer: the save may have landed (even a final one), so look rather than leave the page guessing.
+  if (err.status === 0 || err.status === 403 || err.status === 409) return [["submission", slug]];
+  return [];
+}
+
+/** Lets the page keep the form on screen while a save is still uploading (see SubmitFlow). */
+export const submitKey = (slug: string) => ["submit", slug] as const;
 
 export function useSubmitProject(slug: string) {
   const client = useQueryClient();
   return useMutation({
+    mutationKey: submitKey(slug),
     mutationFn: (body: FormData) => api<{ submission: TeamSubmission }>(`${base(slug)}/submission`, { method: "POST", body }),
+    onError: (err) => {
+      for (const queryKey of refreshAfterSubmitError(err, slug)) void client.invalidateQueries({ queryKey });
+    },
     // Write the returned submission straight into cache so the UI updates without waiting for a second GET.
     onSuccess: ({ submission }) => {
       client.setQueryData<MySubmissionResponse>(["submission", slug], (cur) =>

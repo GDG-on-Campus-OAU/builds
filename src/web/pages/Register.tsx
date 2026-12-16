@@ -1,8 +1,8 @@
 import { ArrowRight01Icon, ArrowUpRight01Icon, Copy01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
-import type { EventDetail } from "../../shared/events";
-import { PROOF_MAX_BYTES, type MyTeam, type ProofStatus } from "../../shared/registrations";
+import { deadlineEnd, type EventDetail } from "../../shared/events";
+import { PROOF_MAX_BYTES, registerSchema, registrationProblem, type MyTeam, type ProofStatus } from "../../shared/registrations";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { GoogleG } from "../components/GoogleG";
 import { Icon } from "../components/Icon";
@@ -18,6 +18,7 @@ import {
   useReplaceProof,
 } from "../lib/events";
 import { prepareImageUpload } from "../lib/image";
+import { tapGuard } from "../lib/tapGuard";
 import { useMe, type Me } from "../lib/session";
 import { useRequestSignIn } from "../lib/signInContext";
 import { NotFound } from "./NotFound";
@@ -76,26 +77,46 @@ function DetailsForm({ event, me, joinCode }: { event: EventDetail; me: Me; join
   const partner = event.partnerSignup;
   const [openedPartner, setOpenedPartner] = useState(false);
   const [proofError, setProofError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  // Busy from the tap: shrinking a screenshot takes seconds on a low-end phone, and a second tap must not send twice.
+  const [preparing, setPreparing] = useState(false);
+  const [guard] = useState(tapGuard);
+  const busy = preparing || register.isPending || join.isPending;
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setProofError(null);
+    setFormError(null);
     const form = new FormData(e.currentTarget);
-    const file = form.get("proof");
-    if (partner) {
-      const prepared = file instanceof File && file.size > 0 ? await prepareProof(file) : null;
-      if (typeof prepared === "string" || !prepared) {
-        setProofError(prepared ?? "Add a screenshot of your account.");
-        return;
+    // Same check as the server, so the message names the field before anything is uploaded.
+    const checked = registerSchema.safeParse(Object.fromEntries(form));
+    if (!checked.success) {
+      setFormError(registrationProblem(checked.error).message);
+      return;
+    }
+    if (!guard.start()) return;
+    setPreparing(true);
+    try {
+      const file = form.get("proof");
+      if (partner) {
+        const prepared = file instanceof File && file.size > 0 ? await prepareProof(file) : null;
+        if (typeof prepared === "string" || !prepared) {
+          setProofError(prepared ?? "Add a screenshot of your account.");
+          guard.end();
+          return;
+        }
+        form.set("proof", prepared, "proof.jpg");
+      } else {
+        form.delete("proof");
       }
-      form.set("proof", prepared, "proof.jpg");
-    } else {
-      form.delete("proof");
+    } finally {
+      setPreparing(false);
     }
     register.mutate(form, {
       onSuccess: () => {
         if (joinCode) join.mutate({ code: joinCode });
       },
+      onSettled: () => guard.end(),
     });
   }
 
@@ -155,10 +176,16 @@ function DetailsForm({ event, me, joinCode }: { event: EventDetail; me: Me; join
             <input type="hidden" name="partnerEmail" value={me.email} />
           )}
           <div className="sm:col-span-2">
-            <button type="submit" disabled={register.isPending || join.isPending} className="btn-primary">
-              {register.isPending || join.isPending ? "Saving…" : joinCode ? "Register and join team" : "Register"}
+            <button type="submit" disabled={busy} className="btn-primary">
+              {busy ? "Saving…" : joinCode ? "Register and join team" : "Register"}
             </button>
-            <ErrorText error={register.error ?? join.error} />
+            {formError ? (
+              <p role="alert" className="mt-3 text-bad">
+                {formError}
+              </p>
+            ) : (
+              <ErrorText error={register.error ?? join.error} />
+            )}
           </div>
         </form>
       </Card>
@@ -175,6 +202,10 @@ function FixProof({ event, status, inTeam }: { event: EventDetail; status: Proof
   const fileRef = useRef<HTMLInputElement>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+  const [guard] = useState(tapGuard);
+  // After the deadline a new screenshot can't be sent (the server refuses), so don't offer it. Text only.
+  const [ended] = useState(() => event.endsAt !== null && Date.now() > deadlineEnd(new Date(event.endsAt)));
   const partner = event.partnerSignup;
 
   if (!partner) return null;
@@ -188,15 +219,26 @@ function FixProof({ event, status, inTeam }: { event: EventDetail; status: Proof
 
   async function upload(file: File | undefined) {
     setFileError(null);
-    if (!file) return;
-    const prepared = await prepareProof(file);
+    if (!file || !guard.start()) return;
+    setPreparing(true);
+    const prepared = await prepareProof(file).finally(() => setPreparing(false));
     if (typeof prepared === "string") {
       setFileError(prepared);
+      guard.end();
       return;
     }
     const form = new FormData();
     form.set("proof", prepared, "proof.jpg");
-    replace.mutate(form, { onSuccess: () => setSent(true) });
+    replace.mutate(form, { onSuccess: () => setSent(true), onSettled: () => guard.end() });
+  }
+
+  if (ended) {
+    return (
+      <section>
+        <p className="text-sm font-bold text-bad sm:text-lg">We couldn&apos;t verify your {partner.name} screenshot</p>
+        <p className="mt-1 text-[13px] sm:text-base">The deadline has passed, so it can&apos;t be changed now.</p>
+      </section>
+    );
   }
 
   return (
@@ -211,8 +253,8 @@ function FixProof({ event, status, inTeam }: { event: EventDetail; status: Proof
           Sign up on {partner.name}
           <Icon icon={ArrowUpRight01Icon} />
         </a>
-        <button type="button" disabled={replace.isPending} onClick={() => fileRef.current?.click()} className="btn-primary w-full sm:w-auto">
-          {replace.isPending ? "Sending…" : "Upload new screenshot"}
+        <button type="button" disabled={preparing || replace.isPending} onClick={() => fileRef.current?.click()} className="btn-primary w-full sm:w-auto">
+          {preparing || replace.isPending ? "Sending…" : "Upload new screenshot"}
         </button>
         <input
           ref={fileRef}
@@ -323,8 +365,9 @@ function TeamCard({ event, team }: { event: EventDetail; team: MyTeam }) {
       </p>
 
       <ul className="mt-2 sm:mt-4">
-        {team.members.map((m) => (
-          <li key={m.name} className="flex items-center gap-2.5 py-1.5 sm:gap-3 sm:py-2">
+        {team.members.map((m, i) => (
+          // Two teammates can share a name, so the position keeps each row distinct.
+          <li key={`${i}-${m.name}`} className="flex items-center gap-2.5 py-1.5 sm:gap-3 sm:py-2">
             {m.image ? (
               <img src={m.image} alt="" referrerPolicy="no-referrer" className="size-8 shrink-0 rounded-full border-2 border-ink sm:size-10" />
             ) : (

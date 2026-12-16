@@ -20,17 +20,42 @@ export const reviewProofSchema = z.object({
   proofVersion: z.string().regex(/^[A-Za-z0-9._-]{1,120}$/).nullable(),
 });
 
-const phoneRegex = /^\+?[0-9 ]{10,16}$/;
+const phoneRegex = /^\+?[0-9]{10,15}$/;
+const PHONE_MESSAGE = "Check your phone number. Use digits only, like 0803 123 4567.";
+const EMAIL_MESSAGE = "Check the email. It should look like name@example.com.";
 
-/** Text fields of the registration form. The screenshot travels in the same multipart request as `proof`. */
+/**
+ * Text fields of the registration form. The screenshot travels in the same multipart request as `proof`.
+ * Each message names the field, so a person knows what to fix. Spaces are trimmed before checking, and the
+ * dashes, dots and brackets people type in phone numbers are dropped.
+ */
 export const registerSchema = z.object({
-  fullName: z.string().trim().min(3).max(80),
-  phone: z.string().trim().regex(phoneRegex, "Use a phone number like 0803 123 4567."),
+  fullName: z
+    .string({ error: "Fill in your full name." })
+    .trim()
+    .min(3, { error: "Your full name needs at least 3 characters." })
+    .max(80, { error: "Your full name is too long. Keep it under 80 characters." }),
+  phone: z
+    .string({ error: "Fill in your phone number." })
+    // Stored as digits only: "+234 (0) 803-123-4567" becomes "+2348031234567".
+    // NFKC turns full-width digits into plain ones; \p{Cf} drops the invisible direction marks WhatsApp adds on copy.
+    .transform((v) => v.normalize("NFKC").replace(/[\s\-().\p{Cf}]/gu, "").replace(/^(\+?234)0/, "$1"))
+    .pipe(z.string().regex(phoneRegex, { error: PHONE_MESSAGE })),
   /** The email they used on the partner's site, so organizers can match signups. */
-  partnerEmail: z.email().trim().toLowerCase().max(120),
+  partnerEmail: z
+    .string({ error: "Fill in the email you used to sign up." })
+    .trim()
+    .toLowerCase()
+    .pipe(z.email({ error: EMAIL_MESSAGE }).max(120, { error: "That email is too long." })),
   /** Required only when the event has a partner signup; the route checks that. */
-  confirmedPartnerSignup: z.literal("true").optional(),
+  confirmedPartnerSignup: z.literal("true", { error: "Tick the box to confirm you signed up with the link." }).optional(),
 });
+
+/** The first problem with a registration, in words a person can act on. */
+export function registrationProblem(error: z.ZodError): { field: string; message: string } {
+  const issue = error.issues[0];
+  return { field: String(issue?.path[0] ?? "form"), message: issue?.message ?? "Check your details and try again." };
+}
 export type RegisterInput = z.infer<typeof registerSchema>;
 
 export const createTeamSchema = z.object({
@@ -38,7 +63,8 @@ export const createTeamSchema = z.object({
 });
 
 export const joinTeamSchema = z.object({
-  code: z.string().trim().regex(/^[A-Z0-9]{8}$/),
+  // Codes are upper case; a code typed or pasted in lower case still works.
+  code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{8}$/),
 });
 
 export type TeamMember = { name: string; image: string | null; isLeader: boolean; isYou: boolean; proofStatus: ProofStatus };

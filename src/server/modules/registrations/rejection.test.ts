@@ -68,7 +68,7 @@ describe("a rejected signup screenshot", () => {
     expect((await getMySubmission(db(), event, leader)).submission!.finalizedAt).not.toBeNull();
 
     const row = (await listParticipants(db(), event)).find((r) => r.googleEmail === kemi.email)!;
-    expect(await reviewProof(db(), event, actor(await makeUser()), row.id, "rejected", row.proofVersion)).toEqual({ ok: true, value: { reopened: true } });
+    expect(await reviewProof(db(), event, actor(await makeUser()), row.id, "rejected", row.proofVersion)).toEqual({ ok: true, value: { reopened: true, fixable: true } });
 
     const seen = await getMySubmission(db(), event, leader);
     expect(seen.submission).toMatchObject({ projectName: "CampusPay", finalizedAt: null });
@@ -79,6 +79,40 @@ describe("a rejected signup screenshot", () => {
     expect((await upsertSubmission(db(), bucket(), event, leader, SAMPLE, null, true)).ok).toBe(true);
   });
 
+  it("after the deadline, records a rejection but keeps the final submission locked", async () => {
+    const event = await makeEvent({ endsAt: new Date(Date.now() + 86_400_000) });
+    const [leader, kemi] = await fullTeam(event);
+    expect((await upsertSubmission(db(), bucket(), event, leader, SAMPLE, pngProof(), true)).ok).toBe(true);
+    // An organizer works through the backlog after 11:59 pm.
+    const ended = { ...event, endsAt: new Date(Date.now() - 61_000) };
+    const row = (await listParticipants(db(), event)).find((r) => r.googleEmail === kemi.email)!;
+    expect(await reviewProof(db(), ended, actor(await makeUser()), row.id, "rejected", row.proofVersion)).toEqual({
+      ok: true,
+      value: { reopened: false, fixable: false },
+    });
+    expect((await listParticipants(db(), event)).find((r) => r.googleEmail === kemi.email)!.proofStatus).toBe("rejected");
+    expect((await getMySubmission(db(), event, leader)).submission!.finalizedAt).not.toBeNull();
+  });
+
+  it("keeps a rejection from before the deadline holding the team when it is pressed again after", async () => {
+    let endsAt = Date.now() + 86_400_000;
+    const event = await makeEvent({ endsAt: new Date(endsAt) });
+    const [leader, kemi] = await fullTeam(event);
+    const kemiId = await reject(event, kemi.email);
+    endsAt = Date.now() + 5;
+    if (endsAt % 60_000 === 0) endsAt += 1;
+    const ended = { ...event, endsAt: new Date(endsAt) };
+    await new Promise((r) => setTimeout(r, 20));
+    // A second organizer works through the backlog after the deadline and rejects it again.
+    const row = (await listParticipants(db(), event)).find((r) => r.id === kemiId)!;
+    expect((await reviewProof(db(), ended, actor(await makeUser()), kemiId, "rejected", row.proofVersion)).ok).toBe(true);
+    // Still holds an upload that started before the deadline.
+    expect(await upsertSubmission(db(), bucket(), ended, leader, SAMPLE, pngProof(), true, undefined, endsAt - 1)).toEqual({
+      ok: false,
+      reason: "team_on_hold",
+    });
+  });
+
   it("only reopens on a rejection, and never for a screenshot that was replaced meanwhile", async () => {
     const event = await makeEvent({ endsAt: new Date(Date.now() + 86_400_000) });
     const [leader, kemi] = await fullTeam(event);
@@ -86,7 +120,7 @@ describe("a rejected signup screenshot", () => {
     const reviewer = actor(await makeUser());
 
     const row = (await listParticipants(db(), event)).find((r) => r.googleEmail === kemi.email)!;
-    expect(await reviewProof(db(), event, reviewer, row.id, "approved", row.proofVersion)).toEqual({ ok: true, value: { reopened: false } });
+    expect(await reviewProof(db(), event, reviewer, row.id, "approved", row.proofVersion)).toEqual({ ok: true, value: { reopened: false, fixable: true } });
     expect(await reviewProof(db(), event, reviewer, row.id, "rejected", "stale-version.png")).toMatchObject({ ok: false });
     expect((await getMySubmission(db(), event, leader)).submission!.finalizedAt).not.toBeNull();
   });
@@ -112,7 +146,7 @@ describe("a rejected signup screenshot", () => {
     expect((await replaceProof(db(), bucket(), closed, kemi, pngProof())).ok).toBe(true);
 
     await reject(event, kemi.email);
-    const ended = { ...event, endsAt: new Date(Date.now() - 1000) };
+    const ended = { ...event, endsAt: new Date(Date.now() - 61_000) };
     expect(await replaceProof(db(), bucket(), ended, kemi, pngProof())).toEqual({ ok: false, reason: "uploads_closed" });
   });
 

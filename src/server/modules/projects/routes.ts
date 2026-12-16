@@ -38,10 +38,25 @@ const submissionBodyLimit = bodyLimit({
 
 const finalizeField = z.enum(["true", "false"]).optional();
 
-const REFUSALS: Record<Refusal, { status: 400 | 403 | 409; code: "invalid_input" | "forbidden" | "conflict"; message: string }> = {
+const REFUSALS: Record<Refusal, { status: 400 | 403 | 409; code: "invalid_input" | "forbidden" | "conflict" | "changed"; message: string }> = {
   not_in_team: { status: 403, code: "forbidden", message: "Join or create a team before submitting a project." },
   team_not_full: { status: 403, code: "forbidden", message: "Your team must be full before you can submit a project." },
   submissions_closed: { status: 403, code: "forbidden", message: "Submissions are closed for this event." },
+  // 400, not 403: the page keeps the form and the typed answers instead of reloading into "closed".
+  upload_too_slow: {
+    status: 400,
+    code: "invalid_input",
+    message: "You pressed the button in time, but your connection was too slow to finish before the deadline. Tell the organizers in the WhatsApp group.",
+  },
+  // 409, so the page fetches the saved version in the background; the form and its typing stay on screen, with
+  // a button that loads the teammate's version at once (no page reload, which is slow on 2G at 11:59 pm).
+  changed_since: {
+    status: 409,
+    code: "changed",
+    message: "A teammate saved changes after you opened this page. Copy anything you want to keep, then load their version.",
+  },
+  // A guard in the write itself stopped it for a reason the reload couldn't name. Safe to try again.
+  save_raced: { status: 409, code: "conflict", message: "Something changed while you were saving. Try again." },
   screenshot_required: { status: 400, code: "invalid_input", message: BAD_SCREENSHOT },
   already_finalized: { status: 409, code: "conflict", message: "Your team's final submission is locked and can no longer be edited." },
   team_on_hold: {
@@ -62,6 +77,7 @@ async function readForm(c: Context) {
 const loadEvent = visibleEventForRequest;
 
 const NO_EVENT = "We couldn't find that event.";
+const CUT_OFF = "Your form didn't reach us in full. Check your connection and try again.";
 
 function serveImage(obj: R2ObjectBody): Response {
   return new Response(obj.body, {
@@ -80,10 +96,18 @@ projectRoutes.get("/", async (c) => {
 });
 
 projectRoutes.post("/", submissionBodyLimit, async (c) => {
+  // Set before any middleware reads the body: the deadline counts from when the team pressed the button, not
+  // from when a slow upload finished (see UPLOAD_GRACE_MS).
+  const startedAt = c.get("receivedAt");
   const event = await loadEvent(c);
   if (!event) return fail(c, 404, "not_found", NO_EVENT);
   const form = await readForm(c);
-  const parsed = submissionSchema.safeParse(form ?? {});
+  if (!form) {
+    // The body was cut off or isn't a form, usually a phone that lost signal mid-upload.
+    logEvent("projects", "unreadable_submission", { event: event.slug }, "warn");
+    return fail(c, 400, "invalid_input", CUT_OFF);
+  }
+  const parsed = submissionSchema.safeParse(form);
   if (!parsed.success) {
     // Only the field's name is logged, never what the team typed.
     const problem = submissionProblem(parsed.error);
@@ -91,11 +115,11 @@ projectRoutes.post("/", submissionBodyLimit, async (c) => {
     return fail(c, 400, "invalid_input", problem.message);
   }
 
-  const finalizeParsed = finalizeField.safeParse(form?.finalize);
+  const finalizeParsed = finalizeField.safeParse(form.finalize);
   if (!finalizeParsed.success) return fail(c, 400, "invalid_input", "Check your project details and links, then try again.");
   const finalize = finalizeParsed.data === "true";
 
-  const rawFile = form?.screenshot;
+  const rawFile = form.screenshot;
   const hasFile = rawFile instanceof File && rawFile.size > 0;
   const screenshot = hasFile ? await readUploadedImage(rawFile, SUBMISSION_MAX_BYTES) : null;
   if (hasFile && !screenshot) return fail(c, 400, "invalid_input", BAD_SCREENSHOT);
@@ -109,8 +133,12 @@ projectRoutes.post("/", submissionBodyLimit, async (c) => {
     screenshot,
     finalize,
     (staleKey) => runInBackground(c, "projects", () => c.env.PROOFS.delete(staleKey)),
+    startedAt,
+    typeof form.base === "string" ? form.base : undefined,
   );
   if (!result.ok) {
+    // The reason only, so a team that says "it won't submit" can be traced in the logs.
+    logEvent("projects", "refused", { event: event.slug, reason: result.reason, finalize }, "warn");
     const r = REFUSALS[result.reason];
     return fail(c, r.status, r.code, r.message);
   }

@@ -5,6 +5,7 @@ import { createBrowserRouter, RouterProvider } from "react-router";
 import { Shell } from "./components/Shell";
 import { Landing } from "./pages/Landing";
 import { NotFound } from "./pages/NotFound";
+import { PageLoadError } from "./components/PageLoadError";
 import "./styles.css";
 
 /** Pages other than the home page load on first visit, so the home page ships less JavaScript. */
@@ -13,6 +14,8 @@ const page = (load: () => Promise<{ Component: () => React.ReactNode }>) => ({ l
 const router = createBrowserRouter([
   {
     element: <Shell />,
+    // Plain words instead of the router's developer screen if a page still can't load.
+    errorElement: <PageLoadError />,
     children: [
       { path: "/", element: <Landing /> },
       { path: "/register", ...page(() => import("./pages/Register").then((m) => ({ Component: m.Register }))) },
@@ -26,6 +29,20 @@ const router = createBrowserRouter([
     ],
   },
 ]);
+
+// After a deploy, a page opened earlier asks for page files that no longer exist. Reload once to get the new
+// ones instead of showing an error; the flag stops a loop if the reload doesn't help.
+window.addEventListener("vite:preloadError", (e) => {
+  try {
+    const last = Number(sessionStorage.getItem("builds:reloaded-for-deploy") ?? 0);
+    if (Date.now() - last < 60_000) return;
+    sessionStorage.setItem("builds:reloaded-for-deploy", String(Date.now()));
+  } catch {
+    return;
+  }
+  e.preventDefault();
+  window.location.reload();
+});
 
 const queryClient = new QueryClient({
   defaultOptions: {

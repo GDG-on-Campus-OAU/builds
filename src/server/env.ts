@@ -31,6 +31,8 @@ export type AppEnv = {
   Bindings: Bindings;
   Variables: {
     user: SessionUser | null;
+    /** When the request reached the Worker, before any body was read (see the first middleware in api/index.ts). */
+    receivedAt: number;
     /** Set by requirePermission when a route is about one event. */
     eventId: string | null;
     /** The event row for this request's :slug, loaded once and reused (see events/routes.ts `eventForRequest`). */
