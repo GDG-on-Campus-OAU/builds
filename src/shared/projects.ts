@@ -25,12 +25,31 @@ const text = (label: string, min: number, max: number) =>
         .max(max, { error: `${label} is too long. Keep it under ${max} characters.` }),
     );
 
+/** A second "http(s)://" (or "https//") after the start means two links were pasted into one box. */
+export const hasTwoLinks = (v: string) => /https?:?\/\//i.test(v.slice(1));
+
+/** Video and file hosts: they belong in the demo box, never as the place a project runs. */
+const NOT_A_LIVE_APP = /(^|\.)(drive\.google\.com|docs\.google\.com|youtube\.com|youtu\.be|loom\.com|vimeo\.com)$/i;
+export const isVideoOrFileLink = (v: string) => {
+  try {
+    return NOT_A_LIVE_APP.test(new URL(v).hostname);
+  } catch {
+    return false;
+  }
+};
+
 const httpsLink = (label: string) =>
   z
     .url({ protocol: /^https$/, error: `${label} must be a full link that starts with https://` })
-    .max(500, { error: `${label} is too long. Use a shorter share link.` });
+    .max(500, { error: `${label} is too long. Use a shorter share link.` })
+    .refine((v) => !hasTwoLinks(v), { error: `${label} has two links stuck together. Put just one link here.` });
 
 const link = (label: string) => z.string({ error: `Add ${label}.` }).trim().pipe(httpsLink(label));
+
+const liveLink = (label: string) =>
+  link(label).refine((v) => !isVideoOrFileLink(v), {
+    error: `${label} should open your live app. Put videos and Google Drive files in the demo box.`,
+  });
 
 const optionalLink = (label: string) =>
   z
@@ -44,7 +63,7 @@ export const submissionSchema = z.object({
   about: text("Question 1 (About your project)", 10, ANSWER_MAX),
   why: text("Question 2 (Why this project)", 10, ANSWER_MAX),
   partnerIntegration: text("Question 3 (How you used the partner)", 10, ANSWER_MAX),
-  liveUrl: link("Your project link"),
+  liveUrl: liveLink("Your project link"),
   presentationUrl: link("Your project demo link"),
   githubUrl: optionalLink("Your GitHub link").default(null),
 });
