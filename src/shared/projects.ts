@@ -127,6 +127,8 @@ export type AdminTeamOverview = {
   isFull: boolean;
   members: AdminTeamMember[];
   submission: TeamSubmission | null;
+  /** Judging state of a final project; null for drafts, unsubmitted teams and the demo team. */
+  judging: { removed: boolean; scored: number } | null;
 };
 
 export type AdminOverviewStats = {
