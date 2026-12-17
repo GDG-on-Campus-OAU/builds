@@ -1,0 +1,1 @@
+ALTER TABLE `submissions` ADD `shortlisted_at` integer;

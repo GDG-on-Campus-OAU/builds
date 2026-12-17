@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Changed
+- Judging screening. Every final project goes to the judges unless organizers remove it in the new Screening section of the Results tab (search, then Remove or Put back on each project). Removed projects stay in the admin dashboard but judges can't see or score them; the server refuses those scores too. Once a judge has scored a project it can't be removed: it shows "Being judged" and the server says "A judge has already scored this project, so it stays with the judges." Results rank only the projects with the judges.
 - A judge's Scored tab ranks their own scores, highest first, with gold, silver and bronze crowns for their 1st, 2nd and 3rd. It moves as they score. They still see only their own scores.
 - Results show places as judges score: a podium for 1st, 2nd and 3rd with gold, silver and bronze crowns, and the same crowns in the chart and the table. Equal scores share a place, and the CSV uses the same places. The Results tab no longer runs off the side of a phone screen.
 - The admin dashboard is simpler: the Judging Sheet, Email everyone and Download (.zip) buttons, the "Judging open" line, the Final scores chart (the podium shows the top three) and the Judges row are hidden for now. Each is one switch in the code to bring back.

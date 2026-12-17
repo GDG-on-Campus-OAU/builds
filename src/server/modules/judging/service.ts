@@ -1,4 +1,4 @@
-import { and, asc, eq, isNotNull } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 import type { Db } from "../../db";
 import { deadlineEnd } from "../../../shared/events";
 import {
@@ -30,8 +30,8 @@ export function judgingState(event: EventRow, now: number): JudgingState {
   return "open";
 }
 
-/** Final submissions that are judged: locked, and not the organizers' demo team. */
-function judgedProjects(db: Db, eventId: string) {
+/** Final submissions: locked, and not the organizers' demo team. Judges get the ones organizers haven't screened out. */
+function finalProjects(db: Db, eventId: string) {
   return db
     .select({
       id: submissions.id,
@@ -44,6 +44,7 @@ function judgedProjects(db: Db, eventId: string) {
       liveUrl: submissions.liveUrl,
       presentationUrl: submissions.presentationUrl,
       githubUrl: submissions.githubUrl,
+      screenedOutAt: submissions.screenedOutAt,
     })
     .from(submissions)
     .innerJoin(teams, eq(teams.id, submissions.teamId))
@@ -51,7 +52,7 @@ function judgedProjects(db: Db, eventId: string) {
     .orderBy(asc(teams.name));
 }
 
-/** What one judge sees: every judged project and only their own score for it. Never another judge's. */
+/** What one judge sees: every project not screened out, and only their own score for it. Never another judge's. */
 export async function judgeView(db: Db, event: EventRow, judgeId: string, now: number): Promise<JudgingResponse> {
   const state = judgingState(event, now);
   const base = {
@@ -62,8 +63,8 @@ export async function judgeView(db: Db, event: EventRow, judgeId: string, now: n
   };
   if (state === "not_ready" || state === "waiting") return { ...base, projects: [] };
 
-  const [projects, mine, myTeam] = await Promise.all([
-    judgedProjects(db, event.id),
+  const [all, mine, myTeam] = await Promise.all([
+    finalProjects(db, event.id),
     db
       .select({ submissionId: scores.submissionId, marks: scores.marks, total: scores.total, notes: scores.notes, updatedAt: scores.updatedAt })
       .from(scores)
@@ -73,7 +74,7 @@ export async function judgeView(db: Db, event: EventRow, judgeId: string, now: n
   const byProject = new Map(mine.map((s) => [s.submissionId, s]));
   return {
     ...base,
-    projects: projects.map(({ teamId, ...p }): JudgeProject => {
+    projects: all.filter((p) => !p.screenedOutAt).map(({ teamId, screenedOutAt: _, ...p }): JudgeProject => {
       const s = byProject.get(p.id);
       return {
         ...p,
@@ -107,7 +108,15 @@ export async function saveScore(
     .select({ teamId: submissions.teamId })
     .from(submissions)
     .innerJoin(teams, eq(teams.id, submissions.teamId))
-    .where(and(eq(submissions.id, submissionId), eq(submissions.eventId, event.id), isNotNull(submissions.finalizedAt), eq(teams.isDemo, false)))
+    .where(
+      and(
+        eq(submissions.id, submissionId),
+        eq(submissions.eventId, event.id),
+        isNotNull(submissions.finalizedAt),
+        isNull(submissions.screenedOutAt),
+        eq(teams.isDemo, false),
+      ),
+    )
     .get();
   if (!project) return { ok: false, reason: "not_found" };
 
@@ -127,7 +136,7 @@ export async function saveScore(
        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
        WHERE EXISTS (SELECT 1 FROM events WHERE id = ? AND judging_closed_at IS NULL AND rubric IS NOT NULL)
          AND EXISTS (SELECT 1 FROM submissions s JOIN teams t ON t.id = s.team_id
-                     WHERE s.id = ? AND s.finalized_at IS NOT NULL AND t.is_demo = 0)
+                     WHERE s.id = ? AND s.finalized_at IS NOT NULL AND s.screened_out_at IS NULL AND t.is_demo = 0)
          AND NOT EXISTS (SELECT 1 FROM team_members m JOIN submissions s ON s.team_id = m.team_id
                          WHERE s.id = ? AND m.user_id = ?)
        ON CONFLICT (submission_id, judge_user_id) DO UPDATE SET
@@ -157,10 +166,10 @@ export function averageOf(rows: Array<{ marks: Record<string, number>; total: nu
   return { average: round2(sum / rows.length), criteriaAverage, spread: round2(Math.max(...totals) - Math.min(...totals)) };
 }
 
-/** Organizers' read-only view: every judge's score and each project's average, highest first. */
+/** Organizers' read-only view of the projects with the judges: every judge's score and each average, highest first. */
 export async function resultsView(db: Db, event: EventRow, now: number): Promise<ResultsResponse> {
-  const [projects, all, judgeRows] = await Promise.all([
-    judgedProjects(db, event.id),
+  const [finals, all, judgeRows] = await Promise.all([
+    finalProjects(db, event.id),
     db
       .select({
         submissionId: scores.submissionId,
@@ -183,6 +192,10 @@ export async function resultsView(db: Db, event: EventRow, now: number): Promise
       .orderBy(asc(user.name)),
   ]);
   const ids = event.rubric?.criteria.map((c) => c.id) ?? [];
+  const projects = finals.filter((p) => !p.screenedOutAt);
+  const screenedOut = finals
+    .filter((p) => p.screenedOutAt)
+    .map((p) => ({ id: p.id, teamName: p.teamName, projectName: p.projectName, liveUrl: p.liveUrl }));
   const judged = new Set(projects.map((p) => p.id));
   const byProject = new Map<string, JudgeScore[]>();
   for (const s of all) {
@@ -205,7 +218,7 @@ export async function resultsView(db: Db, event: EventRow, now: number): Promise
     j.scored += 1;
     judges.set(s.judgeId, j);
   }
-  return { state: judgingState(event, now), rubric: event.rubric ?? null, judges: [...judges.values()], projects: rows };
+  return { state: judgingState(event, now), rubric: event.rubric ?? null, judges: [...judges.values()], projects: rows, screenedOut };
 }
 
 export const isDisagreement = (row: Pick<ResultRow, "judgeCount" | "spread">) => row.judgeCount > 1 && row.spread >= DISAGREEMENT_POINTS;
@@ -218,3 +231,36 @@ export async function setJudgingClosed(db: Db, event: EventRow, actor: Actor, cl
   await db.$client.batch([change, auditEntryIfChanged(db, actor, closed ? "judging.close" : "judging.reopen", event.id)]);
 }
 
+
+export type ScreeningResult = "ok" | "not_found" | "scored";
+
+/**
+ * Screen a final project out of judging, or put it back. Out, judges can't see or score it. A project a judge has
+ * already scored can't be screened out: the statement itself checks, so a score that lands at the same moment wins
+ * and the project stays. Putting one back always works. One statement plus its audit row, only when something changed.
+ */
+export async function setScreenedOut(db: Db, event: EventRow, actor: Actor, submissionId: string, out: boolean, now: number): Promise<ScreeningResult> {
+  const judgeable = `id = ? AND event_id = ? AND finalized_at IS NOT NULL
+    AND EXISTS (SELECT 1 FROM teams t WHERE t.id = submissions.team_id AND t.is_demo = 0)`;
+  const change = out
+    ? db.$client
+        .prepare(
+          `UPDATE submissions SET screened_out_at = ? WHERE ${judgeable} AND screened_out_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM scores WHERE scores.submission_id = submissions.id)`,
+        )
+        .bind(now, submissionId, event.id)
+    : db.$client.prepare(`UPDATE submissions SET screened_out_at = NULL WHERE ${judgeable} AND screened_out_at IS NOT NULL`).bind(submissionId, event.id);
+  await db.$client.batch([
+    change,
+    auditEntryIfChanged(db, actor, out ? "judging.screen_out" : "judging.screen_in", event.id, { type: "submission", id: submissionId }),
+  ]);
+  const found = await db
+    .select({ screenedOutAt: submissions.screenedOutAt })
+    .from(submissions)
+    .innerJoin(teams, eq(teams.id, submissions.teamId))
+    .where(and(eq(submissions.id, submissionId), eq(submissions.eventId, event.id), isNotNull(submissions.finalizedAt), eq(teams.isDemo, false)))
+    .get();
+  if (!found) return "not_found";
+  if (out && !found.screenedOutAt) return "scored";
+  return "ok";
+}

@@ -7,7 +7,7 @@ import { fail } from "../../lib/http";
 import { logEvent } from "../../lib/log";
 import { clientIp, requirePermission } from "../access/middleware";
 import { eventForRequest, eventScope } from "../events/routes";
-import { judgeView, resultsView, saveScore, setJudgingClosed, type ScoreRefusal } from "./service";
+import { judgeView, resultsView, saveScore, setJudgingClosed, setScreenedOut, type ScoreRefusal } from "./service";
 
 /** Mounted at /api/events/:slug/judging. Judges score; organizers read results and close judging. */
 export const judgingRoutes = new Hono<AppEnv>();
@@ -69,4 +69,25 @@ judgingRoutes.post("/state", requirePermission("judging:manage", eventScope), as
   await setJudgingClosed(getDb(c.env), event, actorOf(c), parsed.data.closed, Date.now());
   logEvent("judging", parsed.data.closed ? "closed" : "reopened", { event: event.slug });
   return c.json({ ok: true, closed: parsed.data.closed });
+});
+
+const screeningSchema = z.object({ submissionId: z.string().min(1).max(64), removed: z.boolean() });
+
+/** Organizers screen a final project out of judging, or put it back. One a judge has scored stays with the judges. */
+judgingRoutes.post("/screening", requirePermission("judging:manage", eventScope), async (c) => {
+  const event = (await eventForRequest(c))!;
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    body = null;
+  }
+  const parsed = screeningSchema.safeParse(body);
+  if (!parsed.success) return fail(c, 400, "invalid_input", "Pick a project and say whether to remove it.");
+  const { submissionId, removed } = parsed.data;
+  const result = await setScreenedOut(getDb(c.env), event, actorOf(c), submissionId, removed, Date.now());
+  if (result === "not_found") return fail(c, 404, "not_found", "That project isn't a final submission.");
+  if (result === "scored") return fail(c, 409, "conflict", "A judge has already scored this project, so it stays with the judges.");
+  logEvent("judging", removed ? "screened_out" : "screened_in", { event: event.slug });
+  return c.json({ ok: true, removed });
 });

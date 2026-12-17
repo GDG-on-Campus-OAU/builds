@@ -61,3 +61,16 @@ export function useSetJudgingClosed(slug: string) {
     },
   });
 }
+
+/** Screen a final project out of judging, or put it back. Judges only see projects that aren't screened out. */
+export function useSetScreenedOut(slug: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, removed }: { id: string; removed: boolean }) =>
+      api(`${base(slug)}/screening`, { method: "POST", body: JSON.stringify({ submissionId: id, removed }) }),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ["judging-results", slug] });
+      void client.invalidateQueries({ queryKey: ["judging", slug] });
+    },
+  });
+}

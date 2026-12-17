@@ -114,8 +114,13 @@ export type ResultsResponse = {
   state: JudgingState;
   rubric: Rubric | null;
   judges: Array<{ id: string; name: string; scored: number }>;
+  /** Projects with the judges (every final one not screened out), ranked. */
   projects: ResultRow[];
+  /** Projects organizers screened out. Judges don't see these; organizers can put them back. */
+  screenedOut: ScreenedOutProject[];
 };
+
+export type ScreenedOutProject = { id: string; teamName: string; projectName: string; liveUrl: string };
 
 /** Judges are this far apart on one project's total before the results flag it. */
 export const DISAGREEMENT_POINTS = 20;

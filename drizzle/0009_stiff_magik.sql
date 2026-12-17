@@ -1,0 +1,1 @@
+ALTER TABLE `submissions` ADD `screened_out_at` integer;
