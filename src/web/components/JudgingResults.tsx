@@ -10,6 +10,9 @@ import { Icon } from "./Icon";
 const points = (n: number | null) => (n === null ? "–" : Number.isInteger(n) ? String(n) : n.toFixed(1));
 const disagree = (r: ResultRow) => r.judgeCount > 1 && r.spread >= DISAGREEMENT_POINTS;
 
+/** The "Judging open" chip and the line about how the final score works. */
+const SHOW_STATE_LINE = false;
+
 const PODIUM = {
   1: { label: "1st", text: "text-gold", bg: "bg-gold-bg", bar: "bg-gold" },
   2: { label: "2nd", text: "text-silver", bg: "bg-silver-bg", bar: "bg-silver" },
@@ -162,12 +165,15 @@ export function JudgingResults({ event, canManage }: { event: EventDetail; canMa
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
+        {/* Hidden to keep the dashboard simple (owner, 17 Dec 2026). Set SHOW_STATE_LINE to true to bring it back. */}
+        {SHOW_STATE_LINE ? (
         <p className="text-sm sm:text-base">
           <span className={`mr-2 inline-flex items-center rounded-full border-2 border-ink px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase ${closed ? "bg-wait-bg" : "bg-ok-bg text-ok"}`}>
             {closed ? "Closed" : data.state === "open" ? "Judging open" : "Not open yet"}
           </span>
           Final score is the average of the judges who scored each project. Nobody can edit scores here.
         </p>
+        ) : null}
         <div className="flex flex-wrap gap-2">
           <button type="button" className="btn-quiet" onClick={() => downloadCsv(event.slug, rubric, data)}>
             <Icon icon={Download04Icon} size={18} />
