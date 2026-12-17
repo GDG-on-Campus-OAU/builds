@@ -13,6 +13,7 @@ function Account() {
   const { data: me, isPending } = useMe();
   const { data: event } = useCurrentEvent();
   const isAdmin = hasPermission(me, "registration:read", event?.slug);
+  const isJudge = hasPermission(me, "project:score", event?.slug);
   const { data: reg } = useMyRegistration(event?.slug ?? "", Boolean(me) && Boolean(event) && !isAdmin);
   const signOut = useSignOut();
   const requestSignIn = useRequestSignIn();
@@ -36,6 +37,14 @@ function Account() {
   return (
     <>
       <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+        {isJudge ? (
+          <Link
+            to="/judge"
+            className="inline-flex min-h-8 items-center border-2 border-ink bg-pastel-yellow px-2 text-[11px] sm:min-h-9 font-bold text-ink shadow-gdg-sm sm:px-4 sm:text-sm"
+          >
+            Judging
+          </Link>
+        ) : null}
         {isAdmin ? (
           <Link
             to="/admin"
@@ -43,7 +52,7 @@ function Account() {
           >
             Admin
           </Link>
-        ) : reg?.team ? (
+        ) : isJudge ? null : reg?.team ? (
           <Link
             to="/register"
             className="inline-flex min-h-8 max-w-[120px] items-center truncate border-2 border-ink bg-pastel-yellow px-2 text-[11px] sm:min-h-9 font-bold text-ink shadow-gdg-sm sm:max-w-[220px] sm:px-4 sm:text-sm"

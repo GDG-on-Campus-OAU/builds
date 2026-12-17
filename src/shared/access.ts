@@ -12,6 +12,8 @@ export const PERMISSIONS = {
   "role:grant": "Make people judges or organizers of an event",
   "role:grant_admin": "Make people super admins",
   "project:score": "Score projects as a judge",
+  "judging:results": "See every judge's scores and the final results",
+  "judging:manage": "Close and reopen judging",
   "audit:read": "Read the audit log",
   "email:send": "Email everyone registered for an event",
 } as const;
@@ -36,8 +38,19 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "role:grant_admin",
     "audit:read",
     "email:send",
+    "judging:results",
+    "judging:manage",
   ],
-  organizer: ["event:edit", "registration:read", "registration:export", "proof:review", "role:grant", "audit:read"],
+  organizer: [
+    "event:edit",
+    "registration:read",
+    "registration:export",
+    "proof:review",
+    "role:grant",
+    "audit:read",
+    "judging:results",
+    "judging:manage",
+  ],
   judge: ["project:score"],
 };
 

@@ -21,6 +21,7 @@ const router = createBrowserRouter([
       { path: "/register", ...page(() => import("./pages/Register").then((m) => ({ Component: m.Register }))) },
       { path: "/submit", ...page(() => import("./pages/Submit").then((m) => ({ Component: m.Submit }))) },
       { path: "/join/:code", ...page(() => import("./pages/Join").then((m) => ({ Component: m.Join }))) },
+      { path: "/judge", ...page(() => import("./pages/Judge").then((m) => ({ Component: m.Judge }))) },
       { path: "/admin", ...page(() => import("./pages/Review").then((m) => ({ Component: m.Review }))) },
       { path: "/auth/done", ...page(() => import("./pages/AuthDone").then((m) => ({ Component: m.AuthDone }))) },
       { path: "/privacy", ...page(() => import("./pages/Privacy").then((m) => ({ Component: m.Privacy }))) },

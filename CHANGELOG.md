@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+- Judging. Judges sign in and open **Judging**: a table of every final project with its links, and a score form with the four parts of the rubric (Technical implementation /50, Creativity and Innovation /20, Campus impact /20, Presentation & Demo /10), each with its "What to look for" guide. Half points are allowed, the total adds up as they type, and they can change a score until judging closes. Judges never see each other's scores and can't score their own team. The organizers' demo team is left out.
+- Results tab on the admin dashboard: a ranked chart of final scores, each project's average per part, how many judges scored it, and each judge's scores and notes. Projects where judges differ by 20 points or more are marked. Nobody can edit scores there. Organizers can close and reopen judging and download the results as a CSV file.
+
 ### Fixed
 - Project links: a box with two links pasted together is refused with "has two links stuck together. Put just one link here." The project link must open the live app, so Google Drive, Google Docs, YouTube, Loom and Vimeo links there are refused with a note to put them in the demo box.
 - Deadline night on phones. A team whose submission reaches the site before the end of 11:59 pm is no longer refused because a slow network delivered the screenshot after it: the deadline counts from when the request reached us, and the upload then has 5 minutes to finish. The browser waits a minute longer than that, so if the upload still overruns, the team sees "You pressed the button in time, but your connection was too slow to finish before the deadline. Tell the organizers in the WhatsApp group." and the form keeps their answers.

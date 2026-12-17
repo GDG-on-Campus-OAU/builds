@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import type { EventContent, EventStatus, PartnerSignup, Scoring } from "../../../shared/events";
+import type { Rubric } from "../../../shared/judging";
 
 const now = sql`(unixepoch() * 1000)`;
 
@@ -18,6 +19,10 @@ export const events = sqliteTable("events", {
   scoring: text("scoring", { mode: "json" }).$type<Scoring>().notNull(),
   startsAt: integer("starts_at", { mode: "timestamp_ms" }),
   endsAt: integer("ends_at", { mode: "timestamp_ms" }),
+  /** What judges score against. Null until organizers set it; judging stays closed without it. */
+  rubric: text("rubric", { mode: "json" }).$type<Rubric | null>(),
+  /** Set when organizers close judging. Scores can't change after that. */
+  judgingClosedAt: integer("judging_closed_at", { mode: "timestamp_ms" }),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().default(now),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().default(now),
 });

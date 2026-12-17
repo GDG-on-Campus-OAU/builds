@@ -44,7 +44,31 @@ const people: Person[] = [
   { key: "done2", name: "Bola Ade", team: "Ledger Crew", registered: true, proof: "approved" },
   { key: "done3", name: "Sade Ige", team: "Ledger Crew", registered: true, proof: "approved" },
   { key: "organizer", name: "Test Organizer" },
+  { key: "judge1", name: "Amaka Judge" },
+  { key: "judge2", name: "Seyi Judge" },
+  { key: "judge3", name: "Musa Judge" },
+  { key: "t1", name: "Ope Ade", team: "Team Kinetiq", leader: true, registered: true, proof: "approved" },
+  { key: "t2", name: "Ife Bello", team: "Team Void", leader: true, registered: true, proof: "approved" },
+  { key: "t3", name: "Dami Okoro", team: "Stack 3", leader: true, registered: true, proof: "approved" },
+  { key: "t4", name: "Yemi Ola", team: "Team Beacon", leader: true, registered: true, proof: "approved" },
+  { key: "t5", name: "GDG Demo", team: "Team GDG", leader: true, registered: true, proof: "approved" },
 ];
+
+/** Final projects for the judging screens: [team, project, what it does]. */
+const judged: Array<[string, string, string]> = [
+  ["Team Kinetiq", "Rova", "Book and pay for campus shuttle seats."],
+  ["Team Void", "KOFA", "Pay hostel dues into one virtual account per student."],
+  ["Stack 3", "EscrowMarket", "Buy and sell on campus with money held until delivery."],
+  ["Team Beacon", "Kobo", "Split group bills and settle them with one link."],
+  ["Team GDG", "Tappay", "The organizers' own test project."],
+];
+/** Each judge's marks per project, as [technical, creativity, impact, demo]. Judges score some projects, not all. */
+const marks: Record<string, Record<string, [number, number, number, number]>> = {
+  judge1: { "Ledger Crew": [42, 16, 17, 8], "Team Kinetiq": [38, 15, 16, 7.5], "Team Void": [45, 18, 18, 9], "Stack 3": [30, 12, 14, 6] },
+  judge2: { "Ledger Crew": [40, 15, 15, 8], "Team Kinetiq": [25, 10, 12, 5], "Team Void": [44, 17, 19, 9.5] },
+  judge3: { "Ledger Crew": [44, 17, 16, 9], "Team Void": [41, 16, 17, 8] },
+};
+const CRITERIA = ["technical", "creativity", "impact", "demo"];
 const uid = (p: Person) => `dev-${p.key}`;
 const email = (p: Person) => `dev.${p.key}@example.test`;
 const leaderOf = (team: string) => people.find((p) => p.team === team && p.leader)!;
@@ -55,6 +79,7 @@ const tokens = new Map(people.map((p) => [p.key, crypto.randomUUID().replace(/-/
 
 const sql = [
   // Clear earlier test rows first. Every test id starts with "dev-".
+  `DELETE FROM scores WHERE id LIKE 'dev-%';`,
   `DELETE FROM submissions WHERE id LIKE 'dev-%';`,
   `DELETE FROM team_members WHERE user_id LIKE 'dev-%';`,
   `DELETE FROM teams WHERE id LIKE 'dev-%';`,
@@ -69,6 +94,9 @@ const sql = [
   ),
   `INSERT INTO user_roles (user_id, role, scope, granted_by) VALUES ('dev-admin', 'super_admin', 'global', 'dev-admin');`,
   `INSERT INTO user_roles (user_id, role, scope, granted_by) VALUES ('dev-organizer', 'organizer', ${eventId}, 'dev-admin');`,
+  ...["judge1", "judge2", "judge3"].map(
+    (k) => `INSERT INTO user_roles (user_id, role, scope, granted_by) VALUES ('dev-${k}', 'judge', ${eventId}, 'dev-admin');`,
+  ),
   ...people
     .filter((p) => p.registered)
     .map(
@@ -86,6 +114,20 @@ const sql = [
    VALUES ('dev-sub-ogun', ${eventId}, ${q(teamId("Team Ogun"))}, 'dev-full', 'CampusPay', 'Pay for printing and snacks on campus from your phone.', 'Students queue for cash and change at every kiosk.', 'Novac checkout and payment webhooks.', 'https://example.test/campuspay', 'https://example.test/slides', 'https://github.com/example/campuspay', 'dev/none.png');`,
   `INSERT INTO submissions (id, event_id, team_id, submitted_by_user_id, project_name, about, why, partner_integration, live_url, presentation_url, github_url, screenshot_key, finalized_at)
    VALUES ('dev-sub-ledger', ${eventId}, ${q(teamId("Ledger Crew"))}, 'dev-done', 'Hostel Ledger', 'Track and split hostel bills with roommates.', 'Roommates argue over who paid for light and water.', 'Novac payment links for each share.', 'https://example.test/ledger', 'https://example.test/ledger-demo', NULL, 'dev/none.png', ${now});`,
+  `UPDATE teams SET is_demo = 1 WHERE id = ${q(teamId("Team GDG"))};`,
+  ...judged.map(
+    ([team, project, about]) =>
+      `INSERT INTO submissions (id, event_id, team_id, submitted_by_user_id, project_name, about, why, partner_integration, live_url, presentation_url, github_url, screenshot_key, finalized_at)
+   VALUES (${q(`dev-sub-${teamId(team)}`)}, ${eventId}, ${q(teamId(team))}, ${q(uid(leaderOf(team)))}, ${q(project)}, ${q(about)}, 'Students lose time and money on this every week.', 'Novac Checkout API with server-side webhook verification.', 'https://example.test/${project.toLowerCase()}', 'https://example.test/${project.toLowerCase()}-demo', NULL, 'dev/none.png', ${now});`,
+  ),
+  ...Object.entries(marks).flatMap(([judge, byTeam]) =>
+    Object.entries(byTeam).map(([team, m]) => {
+      const sub = team === "Ledger Crew" ? "dev-sub-ledger" : `dev-sub-${teamId(team)}`;
+      const json = JSON.stringify(Object.fromEntries(CRITERIA.map((c, i) => [c, m[i]])));
+      const total = m.reduce((a, b) => a + b, 0);
+      return `INSERT INTO scores (id, event_id, submission_id, judge_user_id, marks, total, notes, created_at, updated_at) VALUES (${q(`dev-score-${judge}-${sub}`)}, ${eventId}, ${q(sub)}, ${q(`dev-${judge}`)}, ${q(json)}, ${total}, ${q(total > 80 ? "Solid server-side verification." : "")}, ${now}, ${now});`;
+    }),
+  ),
 ].join("\n");
 
 const dir = mkdtempSync(join(tmpdir(), "dev-seed-"));
@@ -101,6 +143,6 @@ async function sign(token: string) {
 }
 
 console.info(`Seeded local test data for ${slug}. Session cookies (local only, valid 7 days):`);
-for (const key of ["admin", "organizer", "new", "extra1", "solo", "full", "full3", "done"]) {
+for (const key of ["admin", "organizer", "new", "extra1", "solo", "full", "full3", "done", "judge1", "judge2", "judge3"]) {
   console.info(`  ${key.padEnd(6)} ${await sign(tokens.get(key)!)}`);
 }
