@@ -301,6 +301,9 @@ describe("judging", () => {
     await db().update(submissions).set({ judgingOrder: 2 }).where(eq(submissions.id, a));
     const view = (await (await call(event, j.cookie, "")).json()) as JudgingResponse;
     expect(view.projects.map((p) => p.id)).toEqual([c, a, b, d]);
+    await db().update(submissions).set({ judgingTopic: "Housing" }).where(eq(submissions.id, c));
+    const again = (await (await call(event, j.cookie, "")).json()) as JudgingResponse;
+    expect(again.projects.map((p) => p.topic)).toEqual(["Housing", null, null, null]);
   });
 
   it("keeps a project with the judges once a judge has scored it", async () => {
