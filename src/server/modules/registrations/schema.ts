@@ -46,6 +46,8 @@ export const teams = sqliteTable(
     leaderUserId: text("leader_user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    /** Organizers' own test team: left out of judging and results. */
+    isDemo: integer("is_demo", { mode: "boolean" }).notNull().default(false),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().default(now),
   },
   (t) => [uniqueIndex("teams_event_name").on(t.eventId, t.nameKey)],

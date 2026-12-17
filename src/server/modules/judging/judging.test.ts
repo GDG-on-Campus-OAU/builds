@@ -1,0 +1,235 @@
+import { SELF } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
+import { actor, db, giveRole, makeEvent, makeUser, signedInCookie } from "../../../../test/helpers";
+import { BUILDERS_JAM_RUBRIC, type JudgingResponse, type ResultsResponse } from "../../../shared/judging";
+import type { SessionUser } from "../auth/session";
+import { events } from "../events/schema";
+import { submissions } from "../projects/schema";
+import { teamMembers, teams } from "../registrations/schema";
+import { scores } from "./schema";
+import { averageOf, isDisagreement, saveScore, setJudgingClosed } from "./service";
+
+const ORIGIN = "http://localhost:5173";
+const PAST = new Date(Date.now() - 60 * 60 * 1000);
+const FULL = { technical: 50, creativity: 20, impact: 20, demo: 10 };
+const marks = (technical: number, creativity: number, impact: number, demo: number) => ({ technical, creativity, impact, demo });
+
+type Event = Awaited<ReturnType<typeof makeEvent>>;
+
+/** A team with one member and a submission, written straight to the database. */
+async function project(event: Event, name: string, opts: { final?: boolean; demo?: boolean; member?: SessionUser } = {}) {
+  const member = opts.member ?? (await makeUser());
+  const teamId = crypto.randomUUID();
+  await db().insert(teams).values({ id: teamId, eventId: event.id, name, nameKey: name.toLowerCase(), inviteCode: crypto.randomUUID(), leaderUserId: member.id, isDemo: opts.demo ?? false });
+  await db().insert(teamMembers).values({ eventId: event.id, userId: member.id, teamId });
+  const id = crypto.randomUUID();
+  await db().insert(submissions).values({
+    id,
+    eventId: event.id,
+    teamId,
+    submittedByUserId: member.id,
+    projectName: `${name} app`,
+    about: "About it.",
+    why: "Why it matters.",
+    partnerIntegration: "Checkout API with webhooks.",
+    liveUrl: "https://example.com",
+    presentationUrl: "https://example.com/demo",
+    screenshotKey: "x.png",
+    finalizedAt: opts.final === false ? null : new Date(),
+  });
+  return id;
+}
+
+async function judgingEvent(overrides: Partial<typeof events.$inferInsert> = {}) {
+  return makeEvent({ endsAt: PAST, rubric: BUILDERS_JAM_RUBRIC, ...overrides });
+}
+
+async function judge(event: Event) {
+  const person = await makeUser();
+  await giveRole(person, "judge", event.id);
+  return { person, cookie: await signedInCookie(person) };
+}
+
+const call = (event: Event, cookie: string, path: string, init: RequestInit = {}) =>
+  SELF.fetch(`${ORIGIN}/api/events/${event.slug}/judging${path}`, {
+    ...init,
+    headers: { cookie, origin: ORIGIN, "content-type": "application/json", ...(init.headers ?? {}) },
+  });
+const score = (event: Event, cookie: string, id: string, m: Record<string, number>, notes = "") =>
+  call(event, cookie, `/${id}`, { method: "PUT", body: JSON.stringify({ marks: m, notes }) });
+const fresh = async (event: Event) => (await db().select().from(events).where(eq(events.id, event.id)).get())!;
+
+describe("judging", () => {
+  it("averages each project over the judges who scored it", () => {
+    const rows = [
+      { marks: marks(40, 16, 16, 8), total: 80 },
+      { marks: marks(35, 15, 12, 8), total: 70 },
+      { marks: marks(45, 18, 18, 9), total: 90 },
+    ];
+    const r = averageOf(rows, Object.keys(FULL));
+    expect(r.average).toBe(80); // (80 + 70 + 90) / 3
+    expect(r.criteriaAverage).toEqual({ technical: 40, creativity: 16.33, impact: 15.33, demo: 8.33 });
+    expect(r.spread).toBe(20);
+    expect(isDisagreement({ judgeCount: 3, spread: 20 })).toBe(true);
+    expect(averageOf([], Object.keys(FULL)).average).toBeNull();
+  });
+
+  it("keeps each judge's score apart and shows a judge only their own", async () => {
+    const event = await judgingEvent();
+    const a = await judge(event);
+    const b = await judge(event);
+    const id = await project(event, "Team Ada");
+
+    expect((await score(event, a.cookie, id, marks(40, 16, 16, 8), "Clean webhooks")).status).toBe(200);
+    expect((await score(event, b.cookie, id, marks(30, 10, 10, 5))).status).toBe(200);
+    // Judge A changes their mind. Judge B's score must not move.
+    expect((await score(event, a.cookie, id, marks(45, 18, 18, 9), "Clean webhooks")).status).toBe(200);
+
+    const viewA = (await (await call(event, a.cookie, "")).json()) as JudgingResponse;
+    const viewB = (await (await call(event, b.cookie, "")).json()) as JudgingResponse;
+    expect(viewA.projects[0]!.myScore).toMatchObject({ total: 90, notes: "Clean webhooks" });
+    expect(viewB.projects[0]!.myScore).toMatchObject({ total: 55, notes: "" });
+    expect(JSON.stringify(viewB)).not.toContain("Clean webhooks");
+
+    const rows = await db().select().from(scores).where(eq(scores.submissionId, id));
+    expect(rows).toHaveLength(2);
+  });
+
+  it("gives organizers every score and the average, highest first, and only reads", async () => {
+    const event = await judgingEvent();
+    const organizer = await makeUser({ name: "Org" });
+    await giveRole(organizer, "organizer", event.id);
+    const orgCookie = await signedInCookie(organizer);
+    const [a, b, c] = [await judge(event), await judge(event), await judge(event)];
+    const low = await project(event, "Team Low");
+    const high = await project(event, "Team High");
+    await project(event, "Team Nobody");
+    await project(event, "Team GDG", { demo: true });
+    await project(event, "Team Draft", { final: false });
+
+    await score(event, a.cookie, high, marks(40, 16, 16, 8)); // 80
+    await score(event, b.cookie, high, marks(35, 15, 12, 8)); // 70
+    await score(event, c.cookie, high, marks(45, 18, 18, 9)); // 90
+    await score(event, a.cookie, low, marks(20, 10, 10, 5)); // 45, one judge only
+
+    const res = await call(event, orgCookie, "/results");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as ResultsResponse;
+    expect(body.projects.map((p) => p.teamName)).toEqual(["Team High", "Team Low", "Team Nobody"]);
+    expect(body.projects[0]).toMatchObject({ average: 80, judgeCount: 3, spread: 20 });
+    expect(body.projects[1]).toMatchObject({ average: 45, judgeCount: 1 });
+    expect(body.projects[2]).toMatchObject({ average: null, judgeCount: 0 });
+    expect(body.projects[0]!.scores).toHaveLength(3);
+    expect(body.judges.map((j) => j.scored).sort()).toEqual([1, 1, 2]);
+
+    // Organizers can't score or change a judge's score.
+    expect((await score(event, orgCookie, high, FULL)).status).toBe(403);
+    expect((await db().select().from(scores).where(eq(scores.submissionId, high))).map((s) => s.total).sort()).toEqual([70, 80, 90]);
+  });
+
+  it("refuses people who aren't judges, and judges asking for results", async () => {
+    const event = await judgingEvent();
+    const id = await project(event, "Team Ada");
+    const stranger = await signedInCookie(await makeUser());
+    const j = await judge(event);
+    expect((await call(event, stranger, "")).status).toBe(403);
+    expect((await score(event, stranger, id, FULL)).status).toBe(403);
+    expect((await call(event, j.cookie, "/results")).status).toBe(403);
+    expect((await call(event, j.cookie, "/state", { method: "POST", body: JSON.stringify({ closed: true }) })).status).toBe(403);
+
+    // A judge of another event can't score here.
+    const other = await judgingEvent();
+    const otherJudge = await judge(other);
+    expect((await score(event, otherJudge.cookie, id, FULL)).status).toBe(403);
+  });
+
+  it("checks every mark against the rubric", async () => {
+    const event = await judgingEvent();
+    const j = await judge(event);
+    const id = await project(event, "Team Ada");
+    const problem = async (m: unknown) => {
+      const res = await call(event, j.cookie, `/${id}`, { method: "PUT", body: JSON.stringify({ marks: m }) });
+      return { status: res.status, message: ((await res.json()) as { message: string }).message };
+    };
+    expect(await problem({ ...FULL, technical: 51 })).toEqual({ status: 400, message: "Technical implementation is out of 50." });
+    expect(await problem({ ...FULL, demo: -1 })).toEqual({ status: 400, message: "Presentation & Demo can't be below 0." });
+    expect((await problem({ ...FULL, creativity: 7.25 })).message).toContain("half points");
+    expect((await problem({ technical: 50, creativity: 20, impact: 20 })).status).toBe(400);
+    expect((await problem({ ...FULL, bonus: 5 })).status).toBe(400);
+    expect((await score(event, j.cookie, id, marks(39.5, 15.5, 12, 7.5))).status).toBe(200);
+    const row = await db().select().from(scores).where(eq(scores.submissionId, id)).get();
+    expect(row!.total).toBe(74.5);
+  });
+
+  it("leaves out drafts, the demo team and other events' projects", async () => {
+    const event = await judgingEvent();
+    const j = await judge(event);
+    const draft = await project(event, "Team Draft", { final: false });
+    const demo = await project(event, "Team GDG", { demo: true });
+    const real = await project(event, "Team Real");
+    const elsewhere = await project(await judgingEvent(), "Team Elsewhere");
+
+    const view = (await (await call(event, j.cookie, "")).json()) as JudgingResponse;
+    expect(view.projects.map((p) => p.id)).toEqual([real]);
+    for (const id of [draft, demo, elsewhere]) expect((await score(event, j.cookie, id, FULL)).status).toBe(404);
+    expect(await db().select().from(scores).where(eq(scores.eventId, event.id))).toHaveLength(0);
+  });
+
+  it("stops a judge scoring their own team", async () => {
+    const event = await judgingEvent();
+    const j = await judge(event);
+    const own = await project(event, "Judge's Team", { member: j.person });
+    const view = (await (await call(event, j.cookie, "")).json()) as JudgingResponse;
+    expect(view.projects[0]).toMatchObject({ id: own, ownTeam: true });
+    const res = await score(event, j.cookie, own, FULL);
+    expect(res.status).toBe(403);
+    expect(((await res.json()) as { message: string }).message).toBe("You're on this team, so you can't score it.");
+  });
+
+  it("opens only after submissions close, and nothing changes once organizers close judging", async () => {
+    const waiting = await judgingEvent({ endsAt: new Date(Date.now() + 60 * 60 * 1000) });
+    const wj = await judge(waiting);
+    const wid = await project(waiting, "Team Early");
+    expect(((await (await call(waiting, wj.cookie, "")).json()) as JudgingResponse).state).toBe("waiting");
+    expect((await score(waiting, wj.cookie, wid, FULL)).status).toBe(409);
+
+    const event = await judgingEvent();
+    const organizer = await makeUser();
+    await giveRole(organizer, "organizer", event.id);
+    const orgCookie = await signedInCookie(organizer);
+    const j = await judge(event);
+    const id = await project(event, "Team Ada");
+    expect((await score(event, j.cookie, id, FULL)).status).toBe(200);
+
+    expect((await call(event, orgCookie, "/state", { method: "POST", body: JSON.stringify({ closed: true }) })).status).toBe(200);
+    const closed = await score(event, j.cookie, id, marks(0, 0, 0, 0));
+    expect(closed.status).toBe(409);
+    expect((await db().select().from(scores).where(eq(scores.submissionId, id)).get())!.total).toBe(100);
+
+    expect((await call(event, orgCookie, "/state", { method: "POST", body: JSON.stringify({ closed: false }) })).status).toBe(200);
+    expect((await score(event, j.cookie, id, marks(0, 0, 0, 0))).status).toBe(200);
+  });
+
+  it("refuses a score that arrives just after judging closed, even from a request that started before", async () => {
+    const event = await judgingEvent();
+    const j = await judge(event);
+    const id = await project(event, "Team Ada");
+    const before = await fresh(event); // read while judging was open
+    await setJudgingClosed(db(), before, actor(j.person), true, Date.now());
+    const r = await saveScore(db(), before, actor(j.person), id, { marks: FULL, notes: "" }, Date.now());
+    expect(r).toEqual({ ok: false, reason: "closed" });
+    expect(await db().select().from(scores).where(eq(scores.submissionId, id))).toHaveLength(0);
+  });
+
+  it("keeps one score per judge per project when the same judge saves many times at once", async () => {
+    const event = await judgingEvent();
+    const j = await judge(event);
+    const id = await project(event, "Team Ada");
+    const results = await Promise.all(
+      Array.from({ length: 10 }, (_, i) => saveScore(db(), event, actor(j.person), id, { marks: marks(i, 0, 0, 0), notes: "" }, Date.now())),
+    );
+    expect(results.every((r) => r.ok)).toBe(true);
+    expect(await db().select().from(scores).where(eq(scores.submissionId, id))).toHaveLength(1);
+  });
+});

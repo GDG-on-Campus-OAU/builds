@@ -11,6 +11,7 @@ import { authRoutes } from "../modules/auth/routes";
 import { getDb } from "../db";
 import { eventRoutes, eventScope } from "../modules/events/routes";
 import { slugsForIds } from "../modules/events/service";
+import { judgingRoutes } from "../modules/judging/routes";
 import { projectRoutes } from "../modules/projects/routes";
 import { registrationRoutes } from "../modules/registrations/routes";
 
@@ -113,4 +114,5 @@ api.route("/me", meRoutes(eventLookup));
 api.route("/events/:slug/staff", staffRoutes(eventLookup));
 api.route("/events/:slug/registration", registrationRoutes);
 api.route("/events/:slug/submission", projectRoutes);
+api.route("/events/:slug/judging", judgingRoutes);
 api.route("/events", eventRoutes);

@@ -18,6 +18,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CustomSelect, type SelectOption } from "../components/CustomSelect";
 import { GoogleG } from "../components/GoogleG";
 import { Icon } from "../components/Icon";
+import { JudgingResults } from "../components/JudgingResults";
 import {
   adminSubmissionScreenshotUrl,
   deadlinePreviewUrl,
@@ -43,7 +44,7 @@ import { hasPermission, useMe } from "../lib/session";
 import { useRequestSignIn } from "../lib/signInContext";
 import { NotFound } from "./NotFound";
 
-type AdminTab = "teams" | "registrations" | "admins";
+type AdminTab = "teams" | "registrations" | "admins" | "results";
 type TeamFilter = "all" | "finalized" | "draft" | "none" | "full" | "incomplete";
 type ProofFilter = ProofStatus | "all";
 
@@ -1051,6 +1052,17 @@ export function Review() {
 
   const stats = overview?.stats;
   const isSuperAdmin = hasPermission(me, "role:grant_admin");
+  const seesResults = hasPermission(me, "judging:results", event.slug);
+  const tabs: Array<{ key: AdminTab; label: string; count: number | undefined }> = [
+    { key: "teams", label: "Teams", count: stats?.teams },
+    ...(isSuperAdmin
+      ? [
+          { key: "registrations" as const, label: "People", count: stats?.participants },
+          { key: "admins" as const, label: "Admins", count: undefined },
+        ]
+      : []),
+    ...(seesResults ? [{ key: "results" as const, label: "Results", count: undefined }] : []),
+  ];
 
   return (
     <div className="wrap py-5 sm:py-14">
@@ -1113,14 +1125,14 @@ export function Review() {
         )
       ) : null}
 
-      {isSuperAdmin ? (
+      {tabs.length > 1 ? (
         <div className="mt-5 border-b-2 border-ink pb-3 sm:mt-8 sm:pb-4">
-          <div role="tablist" aria-label="Admin sections" className="grid grid-cols-3 gap-1.5 sm:inline-grid sm:gap-2.5">
-            {[
-              { key: "teams" as const, label: "Teams", count: stats?.teams },
-              { key: "registrations" as const, label: "People", count: stats?.participants },
-              { key: "admins" as const, label: "Admins", count: undefined },
-            ].map((item) => (
+          <div
+            role="tablist"
+            aria-label="Admin sections"
+            className={`grid gap-1.5 sm:inline-grid sm:gap-2.5 ${tabs.length > 2 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-2"}`}
+          >
+            {tabs.map((item) => (
               <button
                 key={item.key}
                 type="button"
@@ -1150,7 +1162,7 @@ export function Review() {
       )}
 
       <div className="mt-6">
-        {!isSuperAdmin || tab === "teams" ? (
+        {tab === "teams" ? (
           teamsPending ? (
             <p className="text-ink-muted">Loading teams…</p>
           ) : teamsError ? (
@@ -1161,6 +1173,7 @@ export function Review() {
         ) : null}
         {isSuperAdmin && tab === "registrations" ? <RegistrationsQueue event={event} /> : null}
         {isSuperAdmin && tab === "admins" ? <AdminsManager event={event} /> : null}
+        {seesResults && tab === "results" ? <JudgingResults event={event} canManage={hasPermission(me, "judging:manage", event.slug)} /> : null}
       </div>
     </div>
   );
