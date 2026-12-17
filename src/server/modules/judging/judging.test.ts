@@ -290,6 +290,19 @@ describe("judging", () => {
     expect(byName["Team Demo"]).toBeNull();
   });
 
+  it("lists projects for judges in the organizers' order, then the rest by team name", async () => {
+    const event = await judgingEvent();
+    const j = await judge(event);
+    const a = await project(event, "Team Ada");
+    const b = await project(event, "Team Bo");
+    const c = await project(event, "Team Cy");
+    const d = await project(event, "Team Di");
+    await db().update(submissions).set({ judgingOrder: 1 }).where(eq(submissions.id, c));
+    await db().update(submissions).set({ judgingOrder: 2 }).where(eq(submissions.id, a));
+    const view = (await (await call(event, j.cookie, "")).json()) as JudgingResponse;
+    expect(view.projects.map((p) => p.id)).toEqual([c, a, b, d]);
+  });
+
   it("keeps a project with the judges once a judge has scored it", async () => {
     const event = await judgingEvent();
     const organizer = await makeUser();

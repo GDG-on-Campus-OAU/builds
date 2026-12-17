@@ -1,4 +1,4 @@
-import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Db } from "../../db";
 import { deadlineEnd } from "../../../shared/events";
 import {
@@ -49,7 +49,7 @@ function finalProjects(db: Db, eventId: string) {
     .from(submissions)
     .innerJoin(teams, eq(teams.id, submissions.teamId))
     .where(and(eq(submissions.eventId, eventId), isNotNull(submissions.finalizedAt), eq(teams.isDemo, false)))
-    .orderBy(asc(teams.name));
+    .orderBy(sql`${submissions.judgingOrder} IS NULL`, asc(submissions.judgingOrder), asc(teams.name));
 }
 
 /** What one judge sees: every project not screened out, and only their own score for it. Never another judge's. */

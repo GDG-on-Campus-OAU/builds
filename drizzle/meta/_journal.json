@@ -71,6 +71,13 @@
       "when": 1797542224005,
       "tag": "0009_stiff_magik",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797546464083,
+      "tag": "0010_perpetual_arclight",
+      "breakpoints": true
     }
   ]
 }
