@@ -5,7 +5,9 @@ import { DISAGREEMENT_POINTS, placesOf, rubricMax, type ResultRow, type ResultsR
 import { safeErrorMessage } from "../lib/api";
 import { useResults, useSetJudgingClosed } from "../lib/judging";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { podium } from "../lib/podium";
 import { Icon } from "./Icon";
+import { Place } from "./Place";
 
 const points = (n: number | null) => (n === null ? "–" : Number.isInteger(n) ? String(n) : n.toFixed(1));
 const disagree = (r: ResultRow) => r.judgeCount > 1 && r.spread >= DISAGREEMENT_POINTS;
@@ -18,24 +20,6 @@ const SHOW_CHART = false;
 
 /** The row of judges with how many projects each has scored. */
 const SHOW_JUDGES = false;
-
-const PODIUM = {
-  1: { label: "1st", text: "text-gold", bg: "bg-gold-bg", bar: "bg-gold" },
-  2: { label: "2nd", text: "text-silver", bg: "bg-silver-bg", bar: "bg-silver" },
-  3: { label: "3rd", text: "text-bronze", bg: "bg-bronze-bg", bar: "bg-bronze" },
-} as const;
-const podium = (place: number | undefined) => (place === 1 || place === 2 || place === 3 ? PODIUM[place] : null);
-
-function Place({ place }: { place: number | undefined }) {
-  const p = podium(place);
-  if (!p) return <span className="font-mono text-xs text-ink-muted tabular-nums sm:text-sm">{place ?? "–"}</span>;
-  return (
-    <span className={`inline-flex items-center gap-1 rounded-full border-2 border-ink px-1.5 py-0.5 font-mono text-[11px] font-bold ${p.bg} ${p.text}`}>
-      <Icon icon={CrownIcon} size={13} />
-      <span className="text-ink">{p.label}</span>
-    </span>
-  );
-}
 
 function Podium({ rows, places, max }: { rows: ResultRow[]; places: Map<string, number>; max: number }) {
   const top = rows.filter((r) => (places.get(r.id) ?? 99) <= 3);

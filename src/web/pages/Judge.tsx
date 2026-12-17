@@ -1,9 +1,10 @@
 import { ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, ArrowUpRight01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
-import { NOTES_MAX, rubricMax, scoreSchema, type JudgeProject, type JudgingResponse, type Rubric, type RubricCriterion } from "../../shared/judging";
+import { NOTES_MAX, placesOf, rubricMax, scoreSchema, type JudgeProject, type JudgingResponse, type Rubric, type RubricCriterion } from "../../shared/judging";
 import { GoogleG } from "../components/GoogleG";
 import { Icon } from "../components/Icon";
+import { Place } from "../components/Place";
 import { ApiError, safeErrorMessage } from "../lib/api";
 import { useCurrentEvent } from "../lib/events";
 import { formatDay, formatTime } from "../lib/format";
@@ -85,9 +86,12 @@ function ProjectList({ data, onOpen }: { data: JudgingResponse; onOpen: (id: str
   const done = scorable.filter((p) => p.myScore).length;
   const max = data.rubric ? rubricMax(data.rubric) : 100;
   const numbered = data.projects.map((p, i) => ({ p, n: i + 1 }));
-  const shown = numbered.filter(({ p }) =>
-    filter === "all" ? true : filter === "done" ? Boolean(p.myScore) : !p.myScore && !p.ownTeam,
-  );
+  // The Scored tab ranks this judge's own scores, highest first, so their 1st, 2nd and 3rd move as they score.
+  const mine = numbered
+    .filter(({ p }) => p.myScore)
+    .sort((a, b) => (b.p.myScore?.total ?? 0) - (a.p.myScore?.total ?? 0));
+  const places = placesOf(mine.map(({ p }) => ({ id: p.id, average: p.myScore?.total ?? null })));
+  const shown = filter === "done" ? mine : numbered.filter(({ p }) => (filter === "all" ? true : !p.myScore && !p.ownTeam));
   const tabs = [
     { key: "todo" as const, label: "To score", count: scorable.length - done },
     { key: "done" as const, label: "Scored", count: done },
@@ -131,7 +135,13 @@ function ProjectList({ data, onOpen }: { data: JudgingResponse; onOpen: (id: str
                 onClick={() => onOpen(p.id)}
                 className="flex w-full cursor-pointer items-center gap-3 px-4 py-4 text-left hover:bg-surface sm:gap-6 sm:px-7 sm:py-5"
               >
-                <span className="w-6 shrink-0 font-mono text-xs text-ink-muted tabular-nums">{position(n)}</span>
+                {filter === "done" ? (
+                  <span className="w-12 shrink-0">
+                    <Place place={places.get(p.id)} />
+                  </span>
+                ) : (
+                  <span className="w-6 shrink-0 font-mono text-xs text-ink-muted tabular-nums">{position(n)}</span>
+                )}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-lg font-bold text-ink">{p.projectName}</span>
                   <span className="block truncate text-sm text-ink-muted">{p.teamName}</span>
