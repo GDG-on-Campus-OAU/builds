@@ -9,6 +9,7 @@
 - The judge pages are wider and calmer. The project list shows a progress bar and one clean row per project, with links moved to the project page. The project page has more room for the answers, a score card that stays in view while you read, previous and next buttons, and a bar under each score.
 
 ### Added
+- Judge invite email and `pnpm email:judges <event> --remote --to "email=Name"`. It greets each judge by the name given ("Hello Treasure,", "Hello Team Novac,"), shows the rubric and three steps to start, and links to Judging. It only emails people who already have the Judge role for that event, does nothing without `--send`, and never sends the same judge two invites within 24 hours.
 - Judging. Judges sign in and open **Judging**: a table of every final project with its links, and a score form with the four parts of the rubric (Technical implementation /50, Creativity and Innovation /20, Campus impact /20, Presentation & Demo /10), each with its "What to look for" guide. Half points are allowed, the total adds up as they type, and they can change a score until judging closes. Judges never see each other's scores and can't score their own team. The organizers' demo team is left out.
 - Results tab on the admin dashboard: a ranked chart of final scores, each project's average per part, how many judges scored it, and each judge's scores and notes. Projects where judges differ by 20 points or more are marked. Nobody can edit scores there. Organizers can close and reopen judging and download the results as a CSV file.
 
