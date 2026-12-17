@@ -1006,6 +1006,9 @@ function DeadlineEmailButton({ event }: { event: EventDetail }) {
   );
 }
 
+/** Judging Sheet, Email everyone and Download (.zip) at the top of the dashboard. */
+const SHOW_HEADER_ACTIONS = false;
+
 export function Review() {
   const { data: event, isPending: eventPending, error: eventError } = useCurrentEvent();
   const { data: me, isPending: mePending } = useMe();
@@ -1072,6 +1075,8 @@ export function Review() {
           <h1 className="text-2xl font-bold tracking-tight sm:text-4xl">{isSuperAdmin ? "Admin dashboard" : "Submitted projects"}</h1>
         </div>
 
+        {/* Hidden to keep the dashboard simple (owner, 17 Dec 2026). Set SHOW_HEADER_ACTIONS to true to bring them back. */}
+        {SHOW_HEADER_ACTIONS ? (
         <div className="flex flex-wrap items-center gap-2.5">
           {sheets?.configured && sheets.sheetUrl ? (
             <a href={sheets.sheetUrl} target="_blank" rel="noopener noreferrer" className="btn-quiet">
@@ -1089,6 +1094,7 @@ export function Review() {
             </a>
           )}
         </div>
+        ) : null}
       </div>
 
       {stats ? (

@@ -36,6 +36,14 @@
   --color-bad: #c5221f;
   --color-bad-bg: #f8d8d8;
 
+  /* Podium: 1st, 2nd, 3rd on the judging results. */
+  --color-gold: #c99400;
+  --color-gold-bg: #fff3c4;
+  --color-silver: #7c838c;
+  --color-silver-bg: #eceff2;
+  --color-bronze: #a8592a;
+  --color-bronze-bg: #f6dfcf;
+
   /* Phones get lighter shadows; 640px and up use the full ones below. */
   --shadow-gdg-sm: 2px 2px 0 0 #202124;
   --shadow-gdg: 3px 3px 0 0 #202124;
