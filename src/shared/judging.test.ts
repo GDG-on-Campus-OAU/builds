@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { placesOf, type ResultRow } from "./judging";
+import { cleanMarkInput, placesOf, type ResultRow } from "./judging";
 
 const row = (id: string, average: number | null): ResultRow => ({
   id,
@@ -29,5 +29,29 @@ describe("placesOf", () => {
   it("gives no place to a project nobody has scored", () => {
     const places = placesOf([row("a", 90), row("b", null)]);
     expect(places.has("b")).toBe(false);
+  });
+});
+
+describe("cleanMarkInput", () => {
+  it("never goes over the max", () => {
+    expect(cleanMarkInput("99", 50)).toBe("50");
+    expect(cleanMarkInput("50.5", 50)).toBe("50");
+    expect(cleanMarkInput("50", 50)).toBe("50");
+    expect(cleanMarkInput("11", 10)).toBe("10");
+  });
+
+  it("keeps normal and half-typed scores", () => {
+    expect(cleanMarkInput("", 50)).toBe("");
+    expect(cleanMarkInput("7", 50)).toBe("7");
+    expect(cleanMarkInput("7.", 50)).toBe("7.");
+    expect(cleanMarkInput("7.5", 50)).toBe("7.5");
+    expect(cleanMarkInput("7,5", 50)).toBe("7.5");
+  });
+
+  it("drops letters, minus signs, extra dots and extra decimals", () => {
+    expect(cleanMarkInput("-5", 50)).toBe("5");
+    expect(cleanMarkInput("4a2", 50)).toBe("42");
+    expect(cleanMarkInput("7.5.5", 50)).toBe("7.5");
+    expect(cleanMarkInput("7.25", 50)).toBe("7.2");
   });
 });

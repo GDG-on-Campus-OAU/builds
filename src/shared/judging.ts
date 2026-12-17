@@ -53,6 +53,19 @@ export const marksTotal = (marks: Record<string, number>) => Object.values(marks
 /** Rounds to 2 decimal places so averages like 81.666… are stored and shown the same everywhere. */
 export const round2 = (n: number) => Math.round(n * 100) / 100;
 
+/**
+ * What a score box keeps as the judge types: digits and one decimal point (a comma counts as one), one digit
+ * after it, and never more than the criterion's max. "99" in a /50 box becomes "50". Half-typed values like "7."
+ * stay so typing isn't interrupted. The server still checks every score.
+ */
+export function cleanMarkInput(raw: string, max: number): string {
+  let s = raw.replace(/,/g, ".").replace(/[^0-9.]/g, "");
+  const dot = s.indexOf(".");
+  if (dot >= 0) s = s.slice(0, dot + 1) + s.slice(dot + 1).replace(/\./g, "").slice(0, 1);
+  if (s !== "" && s !== "." && Number(s) > max) return String(max);
+  return s;
+}
+
 export type MyScore = { marks: Record<string, number>; total: number; notes: string; updatedAt: string };
 
 export type JudgeProject = {

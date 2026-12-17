@@ -1,7 +1,7 @@
 import { ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, ArrowUpRight01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
-import { NOTES_MAX, placesOf, rubricMax, scoreSchema, type JudgeProject, type JudgingResponse, type Rubric, type RubricCriterion } from "../../shared/judging";
+import { cleanMarkInput, NOTES_MAX, placesOf, rubricMax, scoreSchema, type JudgeProject, type JudgingResponse, type Rubric, type RubricCriterion } from "../../shared/judging";
 import { GoogleG } from "../components/GoogleG";
 import { Icon } from "../components/Icon";
 import { Place } from "../components/Place";
@@ -185,7 +185,7 @@ function CriterionField({
             autoComplete="off"
             value={value}
             disabled={disabled}
-            onChange={(e) => onChange(e.target.value)}
+            onChange={(e) => onChange(cleanMarkInput(e.target.value, criterion.max))}
             aria-describedby={`max-${criterion.id}`}
           />
           <span id={`max-${criterion.id}`} className="flex items-center border-l-2 border-ink bg-surface px-2 font-mono text-sm text-ink-muted">
