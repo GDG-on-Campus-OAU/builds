@@ -19,6 +19,7 @@
     "role:grant": "tsx scripts/grant-role.ts",
     "dev:seed": "tsx scripts/dev-seed.ts",
     "email:registered": "tsx scripts/email-registered.ts",
+    "email:judges": "tsx scripts/email-judges.ts",
     "deploy": "pnpm verify && wrangler deploy",
     "prepare": "git config core.hooksPath .githooks || true"
   },
