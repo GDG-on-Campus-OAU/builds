@@ -1,7 +1,7 @@
-import { ArrowDown01Icon, ArrowUp01Icon, Download04Icon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, ArrowUp01Icon, CrownIcon, Download04Icon } from "@hugeicons/core-free-icons";
 import { Fragment, useState } from "react";
 import type { EventDetail } from "../../shared/events";
-import { DISAGREEMENT_POINTS, rubricMax, type ResultRow, type ResultsResponse, type Rubric } from "../../shared/judging";
+import { DISAGREEMENT_POINTS, placesOf, rubricMax, type ResultRow, type ResultsResponse, type Rubric } from "../../shared/judging";
 import { safeErrorMessage } from "../lib/api";
 import { useResults, useSetJudgingClosed } from "../lib/judging";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -9,6 +9,55 @@ import { Icon } from "./Icon";
 
 const points = (n: number | null) => (n === null ? "–" : Number.isInteger(n) ? String(n) : n.toFixed(1));
 const disagree = (r: ResultRow) => r.judgeCount > 1 && r.spread >= DISAGREEMENT_POINTS;
+
+const PODIUM = {
+  1: { label: "1st", text: "text-gold", bg: "bg-gold-bg", bar: "bg-gold" },
+  2: { label: "2nd", text: "text-silver", bg: "bg-silver-bg", bar: "bg-silver" },
+  3: { label: "3rd", text: "text-bronze", bg: "bg-bronze-bg", bar: "bg-bronze" },
+} as const;
+const podium = (place: number | undefined) => (place === 1 || place === 2 || place === 3 ? PODIUM[place] : null);
+
+function Place({ place }: { place: number | undefined }) {
+  const p = podium(place);
+  if (!p) return <span className="font-mono text-xs text-ink-muted tabular-nums sm:text-sm">{place ?? "–"}</span>;
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-full border-2 border-ink px-1.5 py-0.5 font-mono text-[11px] font-bold ${p.bg} ${p.text}`}>
+      <Icon icon={CrownIcon} size={13} />
+      <span className="text-ink">{p.label}</span>
+    </span>
+  );
+}
+
+function Podium({ rows, places, max }: { rows: ResultRow[]; places: Map<string, number>; max: number }) {
+  const top = rows.filter((r) => (places.get(r.id) ?? 99) <= 3);
+  if (top.length === 0) return null;
+  return (
+    <ol className="grid gap-3 sm:grid-cols-3" aria-label="Top three">
+      {top.map((r) => {
+        const place = places.get(r.id);
+        const p = podium(place)!;
+        return (
+          <li key={r.id} className={`border-2 border-ink p-4 shadow-gdg-sm sm:p-5 ${p.bg}`}>
+            <div className="flex items-center justify-between gap-2">
+              <span className={`inline-flex items-center gap-1.5 font-bold ${p.text}`}>
+                <Icon icon={CrownIcon} size={22} />
+                <span className="text-lg text-ink">{p.label}</span>
+              </span>
+              <span className="font-mono text-2xl font-bold tabular-nums">
+                {points(r.average)}
+                <span className="text-xs font-normal text-ink-muted">/{max}</span>
+              </span>
+            </div>
+            <p className="mt-3 truncate text-lg font-bold" title={r.projectName}>
+              {r.projectName}
+            </p>
+            <p className="truncate text-sm text-ink-muted">{r.teamName}</p>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
 
 /** A spreadsheet cell that can't run as a formula when opened (=, +, - or @ at the start). */
 const cell = (v: string | number | null) => {
@@ -19,8 +68,9 @@ const cell = (v: string | number | null) => {
 
 function downloadCsv(eventSlug: string, rubric: Rubric, data: ResultsResponse) {
   const head = ["Rank", "Team", "Project", ...rubric.criteria.map((c) => `${c.label} (/${c.max})`), `Final (/${rubricMax(rubric)})`, "Judges"];
-  const rows = data.projects.map((p, i) => [
-    p.average === null ? "" : i + 1,
+  const places = placesOf(data.projects);
+  const rows = data.projects.map((p) => [
+    places.get(p.id) ?? "",
     p.teamName,
     p.projectName,
     ...rubric.criteria.map((c) => (p.average === null ? null : (p.criteriaAverage[c.id] ?? 0))),
@@ -36,19 +86,19 @@ function downloadCsv(eventSlug: string, rubric: Rubric, data: ResultsResponse) {
   URL.revokeObjectURL(url);
 }
 
-function Chart({ rows, max }: { rows: ResultRow[]; max: number }) {
+function Chart({ rows, places, max }: { rows: ResultRow[]; places: Map<string, number>; max: number }) {
   const scored = rows.filter((r) => r.average !== null);
   if (scored.length === 0) return <p className="text-ink-muted">No scores yet. Results show here as judges score.</p>;
   return (
     <ol className="grid gap-2" aria-label="Final scores, highest first">
-      {scored.map((r, i) => (
-        <li key={r.id} className="grid grid-cols-[1.75rem_minmax(0,9rem)_1fr_3.5rem] items-center gap-2 sm:grid-cols-[2rem_minmax(0,14rem)_1fr_4rem] sm:gap-3">
-          <span className="font-mono text-xs text-ink-muted tabular-nums sm:text-sm">{i + 1}</span>
+      {scored.map((r) => (
+        <li key={r.id} className="grid grid-cols-[3.25rem_minmax(0,8rem)_1fr_3.5rem] items-center gap-2 sm:grid-cols-[3.75rem_minmax(0,14rem)_1fr_4rem] sm:gap-3">
+          <Place place={places.get(r.id)} />
           <span className="truncate text-xs font-bold sm:text-sm" title={`${r.projectName} (${r.teamName})`}>
             {r.projectName}
           </span>
           <span className="h-5 border-2 border-ink bg-surface sm:h-6">
-            <span className={`block h-full ${i < 3 ? "bg-gdg-blue" : "bg-pastel-blue"}`} style={{ width: `${Math.max(0, Math.min(100, ((r.average ?? 0) / max) * 100))}%` }} />
+            <span className={`block h-full ${podium(places.get(r.id))?.bar ?? "bg-pastel-blue"}`} style={{ width: `${Math.max(0, Math.min(100, ((r.average ?? 0) / max) * 100))}%` }} />
           </span>
           <span className="text-right font-mono text-sm font-bold tabular-nums">{points(r.average)}</span>
         </li>
@@ -107,9 +157,10 @@ export function JudgingResults({ event, canManage }: { event: EventDetail; canMa
   const max = rubricMax(rubric);
   const closed = data.state === "closed";
   const total = data.projects.length;
+  const places = placesOf(data.projects);
 
   return (
-    <div className="grid gap-6">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm sm:text-base">
           <span className={`mr-2 inline-flex items-center rounded-full border-2 border-ink px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase ${closed ? "bg-wait-bg" : "bg-ok-bg text-ok"}`}>
@@ -130,11 +181,13 @@ export function JudgingResults({ event, canManage }: { event: EventDetail; canMa
         </div>
       </div>
 
+      <Podium rows={data.projects} places={places} max={max} />
+
       <section className="panel p-4 sm:p-6">
         <h2 className="text-lg font-bold sm:text-2xl">Final scores</h2>
-        <p className="mt-1 text-sm text-ink-muted">Out of {max}. Top three in blue.</p>
+        <p className="mt-1 text-sm text-ink-muted">Out of {max}. Places update as judges score. Equal scores share a place.</p>
         <div className="mt-4">
-          <Chart rows={data.projects} max={max} />
+          <Chart rows={data.projects} places={places} max={max} />
         </div>
       </section>
 
@@ -176,12 +229,14 @@ export function JudgingResults({ event, canManage }: { event: EventDetail; canMa
               </tr>
             </thead>
             <tbody>
-              {data.projects.map((r, i) => {
+              {data.projects.map((r) => {
                 const isOpen = openRow === r.id;
                 return (
                   <Fragment key={r.id}>
                     <tr className="cursor-pointer border-t border-ink/15 hover:bg-pastel-yellow/30" onClick={() => setOpenRow(isOpen ? null : r.id)}>
-                      <td className="px-3 py-2.5 font-mono text-ink-muted tabular-nums">{r.average === null ? "–" : i + 1}</td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        <Place place={places.get(r.id)} />
+                      </td>
                       <td className="px-3 py-2.5">
                         <span className="block font-bold">{r.projectName}</span>
                         <span className="block text-xs text-ink-muted">

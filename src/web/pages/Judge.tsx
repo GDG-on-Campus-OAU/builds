@@ -1,4 +1,4 @@
-import { ArrowLeft01Icon, ArrowRight01Icon, ArrowUpRight01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, ArrowUpRight01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
 import { NOTES_MAX, rubricMax, scoreSchema, type JudgeProject, type JudgingResponse, type Rubric, type RubricCriterion } from "../../shared/judging";
@@ -16,6 +16,7 @@ import { NotFound } from "./NotFound";
 type Filter = "todo" | "done" | "all";
 
 const points = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+const position = (n: number) => String(n).padStart(2, "0");
 
 function Notice({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
@@ -26,24 +27,55 @@ function Notice({ title, children }: { title: string; children?: React.ReactNode
   );
 }
 
-function StatusChip({ project }: { project: JudgeProject }) {
-  const chip = "inline-flex items-center rounded-full border-2 border-ink px-2.5 py-0.5 font-mono text-[11px] font-bold whitespace-nowrap uppercase";
-  if (project.ownTeam) return <span className={`${chip} border-ink/25 bg-surface text-ink-muted`}>Your team</span>;
-  if (project.myScore) return <span className={`${chip} bg-ok-bg text-ok`}>Scored</span>;
-  return <span className={`${chip} bg-wait-bg text-wait`}>Not yet</span>;
-}
-
 function LinkButton({ href, label }: { href: string; label: string }) {
   return (
     <a
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className="inline-flex min-h-8 items-center gap-1 border-2 border-ink bg-white px-2.5 text-xs font-bold text-ink hover:bg-pastel-blue sm:min-h-9 sm:text-sm"
+      className="inline-flex min-h-9 items-center gap-1.5 border-2 border-ink bg-white px-3 text-sm font-bold text-ink hover:bg-pastel-blue"
     >
       {label}
       <Icon icon={ArrowUpRight01Icon} size={14} />
     </a>
+  );
+}
+
+function Progress({ done, total }: { done: number; total: number }) {
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  return (
+    <div className="w-full sm:w-64">
+      <div className="flex items-baseline justify-between font-mono text-xs text-ink-muted">
+        <span>
+          <span className="font-bold text-ink">{done}</span> of {total} scored
+        </span>
+        <span>{pct}%</span>
+      </div>
+      <div className="mt-1.5 h-2.5 border-2 border-ink bg-white" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
+        <div className="h-full bg-gdg-green" style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
+function RowEnd({ project, max }: { project: JudgeProject; max: number }) {
+  if (project.ownTeam) return <span className="text-sm text-ink-muted">Your team</span>;
+  if (project.myScore) {
+    return (
+      <span className="inline-flex items-center gap-2">
+        <Icon icon={Tick02Icon} size={16} className="text-ok" />
+        <span className="font-mono text-base font-bold tabular-nums">
+          {points(project.myScore.total)}
+          <span className="text-xs font-normal text-ink-muted">/{max}</span>
+        </span>
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 text-sm font-bold text-ink">
+      Score
+      <Icon icon={ArrowRight01Icon} size={16} />
+    </span>
   );
 }
 
@@ -52,73 +84,65 @@ function ProjectList({ data, onOpen }: { data: JudgingResponse; onOpen: (id: str
   const scorable = data.projects.filter((p) => !p.ownTeam);
   const done = scorable.filter((p) => p.myScore).length;
   const max = data.rubric ? rubricMax(data.rubric) : 100;
-  const shown = data.projects.filter((p) =>
+  const numbered = data.projects.map((p, i) => ({ p, n: i + 1 }));
+  const shown = numbered.filter(({ p }) =>
     filter === "all" ? true : filter === "done" ? Boolean(p.myScore) : !p.myScore && !p.ownTeam,
   );
+  const tabs = [
+    { key: "todo" as const, label: "To score", count: scorable.length - done },
+    { key: "done" as const, label: "Scored", count: done },
+    { key: "all" as const, label: "All", count: data.projects.length },
+  ];
 
   return (
     <>
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-b-2 border-ink pb-3">
-        <div role="tablist" aria-label="Which projects" className="inline-grid grid-cols-3 gap-1.5">
-          {[
-            { key: "todo" as const, label: "To score", count: scorable.length - done },
-            { key: "done" as const, label: "Scored", count: done },
-            { key: "all" as const, label: "All", count: data.projects.length },
-          ].map((item) => (
+      <div className="mt-6 flex flex-col-reverse gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div role="tablist" aria-label="Which projects" className="inline-flex border-2 border-ink bg-white">
+          {tabs.map((item, i) => (
             <button
               key={item.key}
               type="button"
               role="tab"
               aria-selected={filter === item.key}
               onClick={() => setFilter(item.key)}
-              className={`inline-flex min-h-9 cursor-pointer items-center justify-between gap-2 border-2 border-ink px-3 text-xs font-bold sm:min-h-10 sm:min-w-[132px] sm:text-sm ${
-                filter === item.key ? "bg-ink text-white shadow-gdg-blue" : "bg-white text-ink hover:bg-pastel-yellow/50"
-              }`}
+              className={`inline-flex min-h-10 flex-1 cursor-pointer items-center justify-center gap-2 px-4 text-sm font-bold sm:flex-none ${
+                i > 0 ? "border-l-2 border-ink" : ""
+              } ${filter === item.key ? "bg-ink text-white" : "text-ink hover:bg-surface"}`}
             >
-              <span>{item.label}</span>
-              <span className={`font-mono tabular-nums ${filter === item.key ? "text-white/80" : "text-ink-muted"}`}>{item.count}</span>
+              {item.label}
+              <span className={`font-mono text-xs tabular-nums ${filter === item.key ? "text-white/70" : "text-ink-muted"}`}>{item.count}</span>
             </button>
           ))}
         </div>
-        <p className="font-mono text-xs text-ink-muted sm:text-sm">
-          {done} of {scorable.length} scored
-        </p>
+        <Progress done={done} total={scorable.length} />
       </div>
 
       {shown.length === 0 ? (
-        <p className="mt-6 text-ink-muted">{filter === "todo" ? "You've scored every project. Thank you." : "Nothing here yet."}</p>
-      ) : (
-        <div className="mt-4 border-2 border-ink bg-white shadow-gdg-sm">
-          <div className="hidden grid-cols-[1.6fr_1fr_auto_auto] gap-4 border-b-2 border-ink bg-surface px-4 py-2 font-mono text-[11px] font-bold tracking-wider text-ink-muted uppercase sm:grid">
-            <span>Project</span>
-            <span>Links</span>
-            <span className="w-20 text-right">My score</span>
-            <span className="w-20">Status</span>
-          </div>
-          <ul>
-            {shown.map((p) => (
-              <li key={p.id} className="border-b border-ink/15 last:border-b-0">
-                <div className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2 px-3 py-3 sm:grid-cols-[1.6fr_1fr_auto_auto] sm:gap-4 sm:px-4">
-                  <button type="button" onClick={() => onOpen(p.id)} className="min-w-0 cursor-pointer text-left">
-                    <span className="block truncate font-bold text-ink hover:underline">{p.projectName}</span>
-                    <span className="block truncate text-xs text-ink-muted sm:text-sm">{p.teamName}</span>
-                  </button>
-                  <div className="order-last col-span-2 flex flex-wrap gap-1.5 sm:order-none sm:col-span-1">
-                    <LinkButton href={p.liveUrl} label="Project" />
-                    <LinkButton href={p.presentationUrl} label="Demo" />
-                    {p.githubUrl ? <LinkButton href={p.githubUrl} label="GitHub" /> : null}
-                  </div>
-                  <span className="text-right font-mono text-sm font-bold tabular-nums sm:w-20">
-                    {p.myScore ? `${points(p.myScore.total)}/${max}` : "–"}
-                  </span>
-                  <span className="hidden sm:block sm:w-20">
-                    <StatusChip project={p} />
-                  </span>
-                </div>
-              </li>
-            ))}
-          </ul>
+        <div className="panel mt-4 p-6 text-center sm:p-10">
+          <p className="font-bold">{filter === "todo" ? "You've scored every project." : "Nothing here yet."}</p>
+          {filter === "todo" ? <p className="mt-1 text-sm text-ink-muted">Thank you. You can still open any project to change your score.</p> : null}
         </div>
+      ) : (
+        <ul className="panel mt-4 divide-y divide-ink/10">
+          {shown.map(({ p, n }) => (
+            <li key={p.id}>
+              <button
+                type="button"
+                onClick={() => onOpen(p.id)}
+                className="flex w-full cursor-pointer items-center gap-3 px-4 py-4 text-left hover:bg-surface sm:gap-6 sm:px-7 sm:py-5"
+              >
+                <span className="w-6 shrink-0 font-mono text-xs text-ink-muted tabular-nums">{position(n)}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-lg font-bold text-ink">{p.projectName}</span>
+                  <span className="block truncate text-sm text-ink-muted">{p.teamName}</span>
+                </span>
+                <span className="shrink-0">
+                  <RowEnd project={p} max={max} />
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
     </>
   );
@@ -135,37 +159,47 @@ function CriterionField({
   onChange: (v: string) => void;
   disabled: boolean;
 }) {
+  const n = Number(value.replace(",", "."));
+  const pct = value.trim() !== "" && Number.isFinite(n) ? Math.max(0, Math.min(100, (n / criterion.max) * 100)) : 0;
   return (
-    <div className="border-t-2 border-ink/10 pt-4 first:border-t-0 first:pt-0">
-      <div className="flex items-start justify-between gap-3">
-        <label htmlFor={`mark-${criterion.id}`} className="font-bold">
+    <div className="border-t border-ink/10 py-6 first:border-t-0 first:pt-0">
+      <div className="flex items-center justify-between gap-3">
+        <label htmlFor={`mark-${criterion.id}`} className="min-w-0 text-lg font-bold leading-snug">
           {criterion.label}
         </label>
-        <span className="flex shrink-0 items-center gap-2">
+        <span className="flex h-12 shrink-0 items-stretch border-2 border-ink bg-white focus-within:bg-chip">
           <input
             id={`mark-${criterion.id}`}
-            className="field w-20 text-right font-mono tabular-nums sm:w-24"
+            className="w-20 bg-transparent px-2 text-right font-mono text-lg font-bold tabular-nums text-ink outline-none disabled:text-ink-muted"
             inputMode="decimal"
             autoComplete="off"
             value={value}
             disabled={disabled}
             onChange={(e) => onChange(e.target.value)}
-            placeholder="0"
+            aria-describedby={`max-${criterion.id}`}
           />
-          <span className="w-10 font-mono text-sm text-ink-muted">/ {criterion.max}</span>
+          <span id={`max-${criterion.id}`} className="flex items-center border-l-2 border-ink bg-surface px-2 font-mono text-sm text-ink-muted">
+            /{criterion.max}
+          </span>
         </span>
       </div>
-      <details className="group mt-2">
-        <summary className="cursor-pointer text-sm text-link select-none">What to look for</summary>
-        <p className="mt-2 text-sm text-ink-muted">{criterion.lookFor}</p>
-        <dl className="mt-3 grid gap-2 sm:grid-cols-2">
+      <div className="mt-3 h-1.5 bg-ink/10" aria-hidden="true">
+        <div className="h-full bg-gdg-blue" style={{ width: `${pct}%` }} />
+      </div>
+      <details className="group mt-3">
+        <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-sm text-ink-muted select-none hover:text-ink [&::-webkit-details-marker]:hidden">
+          What to look for
+          <Icon icon={ArrowDown01Icon} size={14} className="group-open:rotate-180" />
+        </summary>
+        <p className="mt-2 text-sm leading-6 text-ink-muted">{criterion.lookFor}</p>
+        <dl className="mt-3 grid gap-3 sm:grid-cols-2">
           {criterion.bands.map((b) => (
-            <div key={b.label} className="border-2 border-ink/15 p-2.5">
+            <div key={b.label} className="border border-ink/20 bg-surface/60 p-3.5">
               <dt className="flex justify-between gap-2 text-xs font-bold">
                 <span>{b.label}</span>
                 <span className="font-mono text-ink-muted">{b.points}</span>
               </dt>
-              <dd className="mt-1 text-xs text-ink-muted">{b.text}</dd>
+              <dd className="mt-1.5 text-[13px] leading-5 text-ink-muted">{b.text}</dd>
             </div>
           ))}
         </dl>
@@ -223,74 +257,78 @@ function ScoreForm({
 
   const busy = save.isPending;
   return (
-    <form onSubmit={submit} noValidate className="panel p-4 sm:p-6">
-      <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-lg font-bold sm:text-2xl">Your score</h2>
-        <p className="font-mono text-2xl font-bold tabular-nums sm:text-3xl" aria-live="polite">
+    <form onSubmit={submit} noValidate className="panel lg:sticky lg:top-24 lg:max-h-[calc(100vh-7.5rem)] lg:overflow-y-auto">
+      <div className="flex items-center justify-between gap-3 border-b-2 border-ink bg-ink px-5 py-4 text-white sm:px-8">
+        <h2 className="text-lg font-bold">Your score</h2>
+        <p className="font-mono text-3xl font-bold tabular-nums" aria-live="polite">
           {points(total)}
-          <span className="text-base text-ink-muted"> / {max}</span>
+          <span className="text-sm font-normal text-white/60"> / {max}</span>
         </p>
       </div>
-      <div className="mt-5 grid gap-4">
-        {rubric.criteria.map((c) => (
-          <CriterionField
-            key={c.id}
-            criterion={c}
-            value={values[c.id] ?? ""}
+      <div className="p-5 sm:p-8">
+        <div>
+          {rubric.criteria.map((c) => (
+            <CriterionField
+              key={c.id}
+              criterion={c}
+              value={values[c.id] ?? ""}
+              disabled={closed || busy}
+              onChange={(v) => {
+                setValues((prev) => ({ ...prev, [c.id]: v }));
+                setSavedAt(null);
+              }}
+            />
+          ))}
+        </div>
+        <p className="text-xs text-ink-muted">Whole or half points, like 7 or 7.5.</p>
+        <label className="mt-4 block">
+          <span className="text-sm font-bold">Notes</span>
+          <span className="ml-1.5 text-xs text-ink-muted">Only organizers see these.</span>
+          <textarea
+            className="field mt-2 min-h-28 text-sm"
+            maxLength={NOTES_MAX}
+            value={notes}
             disabled={closed || busy}
-            onChange={(v) => {
-              setValues((prev) => ({ ...prev, [c.id]: v }));
+            onChange={(e) => {
+              setNotes(e.target.value);
               setSavedAt(null);
             }}
           />
-        ))}
-      </div>
-      <label className="mt-5 block">
-        <span className="font-bold">Notes</span>
-        <span className="mt-0.5 block text-sm text-ink-muted">Only organizers see these.</span>
-        <textarea
-          className="field mt-2 min-h-24"
-          maxLength={NOTES_MAX}
-          value={notes}
-          disabled={closed || busy}
-          onChange={(e) => {
-            setNotes(e.target.value);
-            setSavedAt(null);
-          }}
-        />
-      </label>
+        </label>
 
-      {problem ? (
-        <p role="alert" className="mt-3 text-bad">
-          {problem}
-        </p>
-      ) : save.error ? (
-        <p role="alert" className="mt-3 text-bad">
-          {safeErrorMessage(save.error)}
-        </p>
-      ) : null}
+        {problem ? (
+          <p role="alert" className="mt-3 text-sm font-bold text-bad">
+            {problem}
+          </p>
+        ) : save.error ? (
+          <p role="alert" className="mt-3 text-sm font-bold text-bad">
+            {safeErrorMessage(save.error)}
+          </p>
+        ) : null}
 
-      {closed ? (
-        <p className="mt-5 text-ink-muted">Judging is closed, so this score is final.</p>
-      ) : (
-        <div className="mt-5 flex flex-wrap items-center gap-3">
-          <button type="submit" className="btn-primary" disabled={busy}>
-            {busy ? "Saving…" : project.myScore ? "Save changes" : "Save score"}
-          </button>
-          {savedAt ? (
-            <span role="status" className="inline-flex items-center gap-1 text-sm font-bold text-ok">
+        {closed ? (
+          <p className="mt-4 text-sm text-ink-muted">Judging is closed, so this score is final.</p>
+        ) : savedAt ? (
+          <div className="mt-4 grid gap-2">
+            <p role="status" className="inline-flex items-center gap-1.5 text-sm font-bold text-ok">
               <Icon icon={Tick02Icon} size={16} />
               Saved at {formatTime(savedAt)}
-            </span>
-          ) : null}
-          {savedAt && onNext ? (
-            <button type="button" className="btn-quiet" onClick={onNext}>
-              Next project
-              <Icon icon={ArrowRight01Icon} size={16} />
-            </button>
-          ) : null}
-        </div>
-      )}
+            </p>
+            {onNext ? (
+              <button type="button" className="btn-primary w-full" onClick={onNext}>
+                Next project
+                <Icon icon={ArrowRight01Icon} size={16} />
+              </button>
+            ) : (
+              <p className="text-sm text-ink-muted">That was the last one to score. Thank you.</p>
+            )}
+          </div>
+        ) : (
+          <button type="submit" className="btn-primary mt-4 w-full" disabled={busy}>
+            {busy ? "Saving…" : project.myScore ? "Save changes" : "Save score"}
+          </button>
+        )}
+      </div>
     </form>
   );
 }
@@ -300,45 +338,67 @@ function ProjectDetail({
   data,
   project,
   onBack,
+  onGo,
   onNext,
 }: {
   slug: string;
   data: JudgingResponse;
   project: JudgeProject;
   onBack: () => void;
+  onGo: (id: string) => void;
   onNext: (() => void) | null;
 }) {
+  const index = data.projects.findIndex((p) => p.id === project.id);
+  const prev = data.projects[index - 1];
+  const next = data.projects[index + 1];
   const answers = [
-    { q: "1. About the project", a: project.about },
-    { q: "2. Why this project", a: project.why },
-    { q: `3. How they used ${data.partnerName}`, a: project.partnerIntegration },
+    { q: "About the project", a: project.about },
+    { q: "Why this project", a: project.why },
+    { q: `How they used ${data.partnerName}`, a: project.partnerIntegration },
   ];
+  const step = "inline-flex size-10 cursor-pointer items-center justify-center border-2 border-ink bg-white hover:bg-surface disabled:cursor-not-allowed disabled:opacity-40";
   return (
-    <div className="mt-4">
-      <button type="button" onClick={onBack} className="inline-flex min-h-9 cursor-pointer items-center gap-1 text-sm font-bold text-link">
-        <Icon icon={ArrowLeft01Icon} size={16} />
-        All projects
-      </button>
-      <div className="mt-3 grid gap-5 lg:grid-cols-[1fr_1.1fr] lg:items-start">
-        <section className="panel p-4 sm:p-6">
-          <p className="text-sm text-ink-muted">{project.teamName}</p>
-          <h2 className="mt-1 text-xl font-bold sm:text-3xl">{project.projectName}</h2>
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            <LinkButton href={project.liveUrl} label="Project" />
-            <LinkButton href={project.presentationUrl} label="Demo" />
-            {project.githubUrl ? <LinkButton href={project.githubUrl} label="GitHub" /> : null}
-          </div>
-          <dl className="mt-5 grid gap-4">
+    <div className="mt-6">
+      <div className="flex items-center justify-between gap-3">
+        <button type="button" onClick={onBack} className="inline-flex min-h-10 cursor-pointer items-center gap-1 text-sm font-bold text-ink hover:underline">
+          <Icon icon={ArrowLeft01Icon} size={16} />
+          All projects
+        </button>
+        <div className="flex items-center gap-2">
+          <span className="font-mono text-xs text-ink-muted tabular-nums">
+            {index + 1} of {data.projects.length}
+          </span>
+          <button type="button" className={step} disabled={!prev} onClick={() => prev && onGo(prev.id)} aria-label="Previous project">
+            <Icon icon={ArrowLeft01Icon} size={16} />
+          </button>
+          <button type="button" className={step} disabled={!next} onClick={() => next && onGo(next.id)} aria-label="Next project">
+            <Icon icon={ArrowRight01Icon} size={16} />
+          </button>
+        </div>
+      </div>
+
+      <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:items-start lg:gap-10">
+        <article className="panel">
+          <header className="border-b-2 border-ink p-5 sm:p-8">
+            <p className="font-mono text-xs font-bold tracking-wider text-ink-muted uppercase">{project.teamName}</p>
+            <h2 className="mt-1.5 text-2xl font-bold tracking-tight sm:text-4xl">{project.projectName}</h2>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <LinkButton href={project.liveUrl} label="Open project" />
+              <LinkButton href={project.presentationUrl} label="Demo" />
+              {project.githubUrl ? <LinkButton href={project.githubUrl} label="GitHub" /> : null}
+            </div>
+          </header>
+          <dl className="divide-y divide-ink/10">
             {answers.map((item) => (
-              <div key={item.q}>
-                <dt className="text-sm font-bold">{item.q}</dt>
-                <dd className="mt-1 text-sm whitespace-pre-line text-ink-muted">{item.a}</dd>
+              <div key={item.q} className="p-5 sm:p-8">
+                <dt className="font-mono text-xs font-bold tracking-wider text-ink-muted uppercase">{item.q}</dt>
+                <dd className="mt-3 max-w-[70ch] text-base leading-7 whitespace-pre-line text-ink">{item.a}</dd>
               </div>
             ))}
           </dl>
-        </section>
+        </article>
         {project.ownTeam ? (
-          <section className="panel p-4 sm:p-6">
+          <section className="panel p-4 sm:p-6 lg:sticky lg:top-24">
             <h2 className="text-lg font-bold">You're on this team</h2>
             <p className="mt-1 text-ink-muted">So you can't score it. The other judges will.</p>
           </section>
@@ -379,7 +439,7 @@ export function Judge() {
     );
   }
 
-  const page = (body: React.ReactNode) => <div className="wrap py-5 sm:py-14">{body}</div>;
+  const page = (body: React.ReactNode) => <div className="mx-auto w-full max-w-[1480px] px-4 py-5 sm:px-8 sm:py-14 xl:px-12">{body}</div>;
   if (error instanceof ApiError && error.status === 403) {
     return page(
       <Notice title="Judges only">
@@ -426,7 +486,7 @@ export function Judge() {
         <p className="mt-2 text-sm text-ink-muted sm:text-base">Score each project on your own. Other judges can't see your scores.</p>
       )}
       {open ? (
-        <ProjectDetail slug={event.slug} data={data} project={open} onBack={() => go(null)} onNext={nextUnscored ? () => go(nextUnscored.id) : null} />
+        <ProjectDetail slug={event.slug} data={data} project={open} onBack={() => go(null)} onGo={(id) => go(id)} onNext={nextUnscored ? () => go(nextUnscored.id) : null} />
       ) : (
         <ProjectList data={data} onOpen={(id) => go(id)} />
       )}

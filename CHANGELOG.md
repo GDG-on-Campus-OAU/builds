@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+- Results show places as judges score: a podium for 1st, 2nd and 3rd with gold, silver and bronze crowns, and the same crowns in the chart and the table. Equal scores share a place, and the CSV uses the same places. The Results tab no longer runs off the side of a phone screen.
+- The judge pages are wider and calmer. The project list shows a progress bar and one clean row per project, with links moved to the project page. The project page has more room for the answers, a score card that stays in view while you read, previous and next buttons, and a bar under each score.
+
 ### Added
 - Judging. Judges sign in and open **Judging**: a table of every final project with its links, and a score form with the four parts of the rubric (Technical implementation /50, Creativity and Innovation /20, Campus impact /20, Presentation & Demo /10), each with its "What to look for" guide. Half points are allowed, the total adds up as they type, and they can change a score until judging closes. Judges never see each other's scores and can't score their own team. The organizers' demo team is left out.
 - Results tab on the admin dashboard: a ranked chart of final scores, each project's average per part, how many judges scored it, and each judge's scores and notes. Projects where judges differ by 20 points or more are marked. Nobody can edit scores there. Organizers can close and reopen judging and download the results as a CSV file.
