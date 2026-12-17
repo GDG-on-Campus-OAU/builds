@@ -222,7 +222,7 @@ export const BUILDERS_JAM_RUBRIC: Rubric = {
 };
 
 /** Rank by final score, highest first. Equal scores share a place (1, 1, 3). Unscored projects get none. */
-export function placesOf(rows: ResultRow[]): Map<string, number> {
+export function placesOf(rows: readonly { id: string; average: number | null }[]): Map<string, number> {
   const places = new Map<string, number>();
   let prev: number | null = null;
   let place = 0;
