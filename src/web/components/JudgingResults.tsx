@@ -16,6 +16,9 @@ const SHOW_STATE_LINE = false;
 /** The "Final scores" bar chart under the podium. */
 const SHOW_CHART = false;
 
+/** The row of judges with how many projects each has scored. */
+const SHOW_JUDGES = false;
+
 const PODIUM = {
   1: { label: "1st", text: "text-gold", bg: "bg-gold-bg", bar: "bg-gold" },
   2: { label: "2nd", text: "text-silver", bg: "bg-silver-bg", bar: "bg-silver" },
@@ -203,6 +206,8 @@ export function JudgingResults({ event, canManage }: { event: EventDetail; canMa
       </section>
       ) : null}
 
+      {/* Hidden to keep results simple (owner, 17 Dec 2026). Set SHOW_JUDGES to true to bring it back. */}
+      {SHOW_JUDGES ? (
       <section>
         <h2 className="text-lg font-bold sm:text-2xl">Judges</h2>
         {data.judges.length === 0 ? (
@@ -220,6 +225,7 @@ export function JudgingResults({ event, canManage }: { event: EventDetail; canMa
           </ul>
         )}
       </section>
+      ) : null}
 
       <section>
         <h2 className="text-lg font-bold sm:text-2xl">Every project</h2>
