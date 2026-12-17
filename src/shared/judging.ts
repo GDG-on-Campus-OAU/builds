@@ -114,13 +114,13 @@ export type ResultsResponse = {
   state: JudgingState;
   rubric: Rubric | null;
   judges: Array<{ id: string; name: string; scored: number }>;
-  /** The shortlist, ranked. Judges only see these. */
+  /** Projects with the judges (every final one not screened out), ranked. */
   projects: ResultRow[];
-  /** Final projects not on the shortlist, so organizers can add them. */
-  notShortlisted: ShortlistCandidate[];
+  /** Projects organizers screened out. Judges don't see these; organizers can put them back. */
+  screenedOut: ScreenedOutProject[];
 };
 
-export type ShortlistCandidate = { id: string; teamName: string; projectName: string; liveUrl: string };
+export type ScreenedOutProject = { id: string; teamName: string; projectName: string; liveUrl: string };
 
 /** Judges are this far apart on one project's total before the results flag it. */
 export const DISAGREEMENT_POINTS = 20;

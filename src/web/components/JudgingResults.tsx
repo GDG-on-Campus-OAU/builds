@@ -1,9 +1,9 @@
-import { Add01Icon, ArrowDown01Icon, ArrowUp01Icon, CrownIcon, Download04Icon, Search01Icon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, ArrowUp01Icon, CrownIcon, Download04Icon, LockIcon, Search01Icon } from "@hugeicons/core-free-icons";
 import { Fragment, useState } from "react";
 import type { EventDetail } from "../../shared/events";
 import { DISAGREEMENT_POINTS, placesOf, rubricMax, type ResultRow, type ResultsResponse, type Rubric } from "../../shared/judging";
 import { safeErrorMessage } from "../lib/api";
-import { useResults, useSetJudgingClosed, useSetShortlisted } from "../lib/judging";
+import { useResults, useSetJudgingClosed, useSetScreenedOut } from "../lib/judging";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { podium } from "../lib/podium";
 import { Icon } from "./Icon";
@@ -136,23 +136,27 @@ function JudgeBreakdown({ row, rubric }: { row: ResultRow; rubric: Rubric }) {
   );
 }
 
-/** Organizers pick which final projects go to the judges. Judges only see and score shortlisted ones. */
-function Shortlist({ slug, data }: { slug: string; data: ResultsResponse }) {
-  const set = useSetShortlisted(slug);
+/**
+ * Organizers screen projects out of judging. Every final project goes to the judges unless it's removed here, and a
+ * project a judge has already scored stays (the server refuses to remove it).
+ */
+function Screening({ slug, data }: { slug: string; data: ResultsResponse }) {
+  const set = useSetScreenedOut(slug);
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
+  const byName = <T extends { projectName: string }>(a: T, b: T) => a.projectName.localeCompare(b.projectName);
   const rows = [
-    ...data.projects.map((p) => ({ ...p, on: true })),
-    ...[...data.notShortlisted].sort((a, b) => a.projectName.localeCompare(b.projectName)).map((p) => ({ ...p, on: false })),
+    ...[...data.projects].sort(byName).map((p) => ({ id: p.id, projectName: p.projectName, teamName: p.teamName, removed: false, scored: p.judgeCount })),
+    ...[...data.screenedOut].sort(byName).map((p) => ({ id: p.id, projectName: p.projectName, teamName: p.teamName, removed: true, scored: 0 })),
   ].filter((r) => q === "" || r.projectName.toLowerCase().includes(q) || r.teamName.toLowerCase().includes(q));
   const busyId = set.isPending ? set.variables?.id : undefined;
-  const all = data.projects.length + data.notShortlisted.length;
 
   return (
     <section>
-      <h2 className="text-lg font-bold sm:text-2xl">Shortlist</h2>
+      <h2 className="text-lg font-bold sm:text-2xl">Screening</h2>
       <p className="mt-1 text-sm text-ink-muted">
-        {data.projects.length} of {all} projects. Judges only see these. Taking one off keeps its scores.
+        {data.projects.length} with the judges, {data.screenedOut.length} removed. Removed projects are hidden from the judges. Once a judge scores
+        a project, it stays.
       </p>
       <label className="mt-3 flex max-w-md items-center gap-2 border-2 border-ink bg-white px-3 focus-within:bg-chip">
         <Icon icon={Search01Icon} size={18} />
@@ -167,27 +171,38 @@ function Shortlist({ slug, data }: { slug: string; data: ResultsResponse }) {
       <ul className="mt-3 divide-y divide-ink/10 border-2 border-ink bg-white shadow-gdg-sm">
         {rows.length === 0 ? <li className="px-4 py-4 text-sm text-ink-muted">No project matches that.</li> : null}
         {rows.map((r) => (
-          <li key={r.id} className={`flex items-center gap-3 px-3 py-2.5 sm:px-4 ${r.on ? "bg-ok-bg/40" : ""}`}>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate font-bold">{r.projectName}</span>
+          <li key={r.id} className={`flex items-center gap-3 px-3 py-2.5 sm:px-4 ${r.removed ? "bg-surface" : ""}`}>
+            <span className={`min-w-0 flex-1 ${r.removed ? "text-ink-muted" : ""}`}>
+              <span className={`block truncate font-bold ${r.removed ? "line-through" : ""}`}>{r.projectName}</span>
               <span className="block truncate text-xs text-ink-muted">{r.teamName}</span>
             </span>
-            {r.on ? <span className="hidden font-mono text-[11px] font-bold tracking-wider text-ok uppercase sm:inline">Shortlisted</span> : null}
-            <button
-              type="button"
-              className={`${r.on ? "btn-quiet" : "btn-primary"} min-h-10 shrink-0 px-3 text-sm`}
-              disabled={busyId === r.id}
-              onClick={() => set.mutate({ id: r.id, shortlisted: !r.on })}
-            >
-              {r.on ? (
-                "Remove"
-              ) : (
-                <>
-                  <Icon icon={Add01Icon} size={16} />
-                  Add
-                </>
-              )}
-            </button>
+            {r.removed ? (
+              <>
+                <span className="hidden font-mono text-[11px] font-bold tracking-wider text-ink-muted uppercase sm:inline">Removed</span>
+                <button
+                  type="button"
+                  className="btn-quiet min-h-10 shrink-0 px-3 text-sm"
+                  disabled={busyId === r.id}
+                  onClick={() => set.mutate({ id: r.id, removed: false })}
+                >
+                  Put back
+                </button>
+              </>
+            ) : r.scored > 0 ? (
+              <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[11px] font-bold tracking-wider text-ok uppercase">
+                <Icon icon={LockIcon} size={14} />
+                Being judged · {r.scored}
+              </span>
+            ) : (
+              <button
+                type="button"
+                className="btn-quiet min-h-10 shrink-0 px-3 text-sm"
+                disabled={busyId === r.id}
+                onClick={() => set.mutate({ id: r.id, removed: true })}
+              >
+                Remove
+              </button>
+            )}
           </li>
         ))}
       </ul>
@@ -276,7 +291,7 @@ export function JudgingResults({ event, canManage }: { event: EventDetail; canMa
       ) : null}
 
       <section>
-        <h2 className="text-lg font-bold sm:text-2xl">Shortlisted projects</h2>
+        <h2 className="text-lg font-bold sm:text-2xl">Projects with the judges</h2>
         <p className="mt-1 text-sm text-ink-muted">Tap a project to see each judge&apos;s scores and notes.</p>
         <div className="mt-3 overflow-x-auto border-2 border-ink bg-white shadow-gdg-sm">
           <table className="w-full min-w-[720px] text-sm">
@@ -298,7 +313,7 @@ export function JudgingResults({ event, canManage }: { event: EventDetail; canMa
               {data.projects.length === 0 ? (
                 <tr>
                   <td colSpan={rubric.criteria.length + 5} className="px-3 py-4 text-ink-muted">
-                    Nothing on the shortlist yet. Add projects below.
+                    Every project is removed. Put some back under Screening.
                   </td>
                 </tr>
               ) : null}
@@ -347,7 +362,7 @@ export function JudgingResults({ event, canManage }: { event: EventDetail; canMa
         </div>
       </section>
 
-      {canManage ? <Shortlist slug={event.slug} data={data} /> : null}
+      {canManage ? <Screening slug={event.slug} data={data} /> : null}
 
       <ConfirmDialog
         open={confirm}

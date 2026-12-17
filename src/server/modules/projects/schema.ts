@@ -31,8 +31,8 @@ export const submissions = sqliteTable(
     screenshotKey: text("screenshot_key").notNull(),
     /** Null while the submission is an editable draft; set once the team locks their final submission. */
     finalizedAt: integer("finalized_at", { mode: "timestamp_ms" }),
-    /** Set when organizers put a final submission on the judging shortlist. Judges only see and score these. */
-    shortlistedAt: integer("shortlisted_at", { mode: "timestamp_ms" }),
+    /** Set when organizers screen a final submission out of judging. Judges see and score every final one that isn't. */
+    screenedOutAt: integer("screened_out_at", { mode: "timestamp_ms" }),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().default(now),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().default(now),
   },
