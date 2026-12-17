@@ -4,7 +4,7 @@
 
 ### Changed
 - Results show places as judges score: a podium for 1st, 2nd and 3rd with gold, silver and bronze crowns, and the same crowns in the chart and the table. Equal scores share a place, and the CSV uses the same places. The Results tab no longer runs off the side of a phone screen.
-- The admin dashboard is simpler: the Judging Sheet, Email everyone and Download (.zip) buttons and the "Judging open" line are hidden for now. Each is one switch in the code to bring back.
+- The admin dashboard is simpler: the Judging Sheet, Email everyone and Download (.zip) buttons, the "Judging open" line and the Final scores chart (the podium shows the top three) are hidden for now. Each is one switch in the code to bring back.
 - The judge pages are wider and calmer. The project list shows a progress bar and one clean row per project, with links moved to the project page. The project page has more room for the answers, a score card that stays in view while you read, previous and next buttons, and a bar under each score.
 
 ### Added

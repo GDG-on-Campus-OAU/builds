@@ -13,6 +13,9 @@ const disagree = (r: ResultRow) => r.judgeCount > 1 && r.spread >= DISAGREEMENT_
 /** The "Judging open" chip and the line about how the final score works. */
 const SHOW_STATE_LINE = false;
 
+/** The "Final scores" bar chart under the podium. */
+const SHOW_CHART = false;
+
 const PODIUM = {
   1: { label: "1st", text: "text-gold", bg: "bg-gold-bg", bar: "bg-gold" },
   2: { label: "2nd", text: "text-silver", bg: "bg-silver-bg", bar: "bg-silver" },
@@ -189,6 +192,8 @@ export function JudgingResults({ event, canManage }: { event: EventDetail; canMa
 
       <Podium rows={data.projects} places={places} max={max} />
 
+      {/* Hidden: the podium already shows the top three (owner, 17 Dec 2026). Set SHOW_CHART to true to bring it back. */}
+      {SHOW_CHART ? (
       <section className="panel p-4 sm:p-6">
         <h2 className="text-lg font-bold sm:text-2xl">Final scores</h2>
         <p className="mt-1 text-sm text-ink-muted">Out of {max}. Places update as judges score. Equal scores share a place.</p>
@@ -196,6 +201,7 @@ export function JudgingResults({ event, canManage }: { event: EventDetail; canMa
           <Chart rows={data.projects} places={places} max={max} />
         </div>
       </section>
+      ) : null}
 
       <section>
         <h2 className="text-lg font-bold sm:text-2xl">Judges</h2>
