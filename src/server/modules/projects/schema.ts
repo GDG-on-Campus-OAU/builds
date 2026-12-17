@@ -33,6 +33,8 @@ export const submissions = sqliteTable(
     finalizedAt: integer("finalized_at", { mode: "timestamp_ms" }),
     /** Set when organizers screen a final submission out of judging. Judges see and score every final one that isn't. */
     screenedOutAt: integer("screened_out_at", { mode: "timestamp_ms" }),
+    /** Where this project sits in the judges' list, set by organizers. Projects without one come after, by team name. */
+    judgingOrder: integer("judging_order"),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().default(now),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().default(now),
   },
