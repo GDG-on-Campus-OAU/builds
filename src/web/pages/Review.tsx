@@ -6,7 +6,9 @@ import {
   LockIcon,
   Mail01Icon,
   Search01Icon,
+  JusticeScale01Icon,
   Tick02Icon,
+  Undo02Icon,
   UserAdd01Icon,
 } from "@hugeicons/core-free-icons";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
@@ -38,6 +40,7 @@ import {
   type StaffMember,
 } from "../lib/admin";
 import { ApiError, safeErrorMessage } from "../lib/api";
+import { useSetScreenedOut } from "../lib/judging";
 import { useCurrentEvent } from "../lib/events";
 import { formatDay, formatTime } from "../lib/format";
 import { hasPermission, useMe } from "../lib/session";
@@ -81,6 +84,64 @@ function SubmissionChip({ team }: { team: AdminTeamOverview }) {
   return (
     <span className="inline-flex items-center rounded-full border border-ink/25 bg-surface px-2.5 py-0.5 font-mono text-[11px] font-bold text-ink-muted uppercase">
       Not submitted
+    </span>
+  );
+}
+
+/**
+ * The small box beside a final project's badge. Removes the project from judging or puts it back; a project a judge
+ * has scored shows a lock-style mark instead and can't be removed (the server refuses too).
+ */
+function JudgingToggle({ slug, team, size = "box" }: { slug: string; team: AdminTeamOverview; size?: "box" | "button" }) {
+  const set = useSetScreenedOut(slug);
+  const { data: me } = useMe();
+  const judging = team.judging;
+  if (!judging || !team.submission || !hasPermission(me, "judging:manage", slug)) return null;
+  const project = team.submission.projectName;
+  const busy = set.isPending;
+
+  if (judging.scored > 0) {
+    const label = `Being judged (${judging.scored} ${judging.scored === 1 ? "score" : "scores"}). It stays with the judges.`;
+    return size === "box" ? (
+      <span title={label} aria-label={label} className="grid size-8 place-items-center border-2 border-ink bg-ok-bg text-ok">
+        <Icon icon={JusticeScale01Icon} size={16} />
+      </span>
+    ) : (
+      <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold tracking-wider text-ok uppercase">
+        <Icon icon={JusticeScale01Icon} size={14} />
+        Being judged · {judging.scored}
+      </span>
+    );
+  }
+
+  const label = judging.removed ? `Put ${project} back for judging` : `Remove ${project} from judging`;
+  const toggle = () => set.mutate({ id: team.submission!.id, removed: !judging.removed });
+  return (
+    <span className="inline-flex flex-col items-end">
+      {size === "box" ? (
+        <button
+          type="button"
+          title={label}
+          aria-label={label}
+          disabled={busy}
+          onClick={toggle}
+          className={`grid size-8 cursor-pointer place-items-center border-2 border-ink transition-colors disabled:cursor-wait ${
+            judging.removed ? "bg-bad-bg text-bad hover:bg-white" : "bg-white text-ink hover:bg-bad-bg hover:text-bad"
+          }`}
+        >
+          <Icon icon={judging.removed ? Undo02Icon : Cancel01Icon} size={16} />
+        </button>
+      ) : (
+        <button type="button" disabled={busy} onClick={toggle} className="btn-quiet min-h-9 px-3 text-sm">
+          <Icon icon={judging.removed ? Undo02Icon : Cancel01Icon} size={16} />
+          {judging.removed ? "Put back for judging" : "Remove from judging"}
+        </button>
+      )}
+      {set.error ? (
+        <span role="alert" className="mt-1 max-w-56 text-right text-xs text-bad">
+          {safeErrorMessage(set.error)}
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -331,7 +392,10 @@ function TeamDetailDialog({
       <div className="panel flex h-full flex-col overflow-hidden bg-white">
         <div className="flex items-start justify-between gap-4 border-b-2 border-ink bg-pastel-yellow/35 px-4 py-3 sm:px-7 sm:py-4">
           <div className="min-w-0">
-            <SubmissionChip team={team} />
+            <div className="flex flex-wrap items-center gap-2">
+              <SubmissionChip team={team} />
+              <JudgingToggle slug={event.slug} team={team} size="button" />
+            </div>
             <h2 id="team-modal-title" className="mt-1.5 truncate text-xl font-bold tracking-tight sm:text-3xl">
               {team.name}
             </h2>
@@ -595,13 +659,15 @@ function TeamsGrid({ event, teams, isSuperAdmin }: { event: EventDetail; teams: 
             const approvedCount = team.members.filter((m) => m.proofStatus === "approved").length;
             const waitingCount = team.members.filter((m) => m.proofStatus === "pending").length;
             return (
+              <div key={team.id} className="relative min-w-0">
               <button
-                key={team.id}
                 type="button"
                 onClick={() => setOpenTeamId(team.id)}
-                className="panel flex h-full min-w-0 cursor-pointer flex-col p-3.5 text-left transition-colors hover:bg-pastel-yellow/20 sm:p-5"
+                className={`panel flex h-full w-full min-w-0 cursor-pointer flex-col p-3.5 text-left transition-colors hover:bg-pastel-yellow/20 sm:p-5 ${
+                  team.judging?.removed ? "opacity-55" : ""
+                }`}
               >
-                <div className="flex items-start justify-between gap-2">
+                <div className={`flex items-start justify-between gap-2 ${team.judging ? "pr-10" : ""}`}>
                   <h3 className="min-w-0 truncate text-base font-bold tracking-tight text-ink sm:text-lg">{team.name}</h3>
                   <SubmissionChip team={team} />
                 </div>
@@ -629,6 +695,10 @@ function TeamsGrid({ event, teams, isSuperAdmin }: { event: EventDetail; teams: 
                   <p className="mt-1.5 truncate text-xs text-ink">{team.members.map((m) => m.fullName).join(", ") || "No members"}</p>
                 </div>
               </button>
+              <span className="absolute top-3 right-3 sm:top-4 sm:right-4">
+                <JudgingToggle slug={event.slug} team={team} />
+              </span>
+              </div>
             );
           })}
         </div>

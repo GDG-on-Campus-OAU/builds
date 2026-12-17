@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { actor, db, giveRole, makeEvent, makeUser, signedInCookie } from "../../../../test/helpers";
 import { BUILDERS_JAM_RUBRIC, type JudgingResponse, type ResultsResponse } from "../../../shared/judging";
+import type { AdminTeamsResponse } from "../../../shared/projects";
 import type { SessionUser } from "../auth/session";
 import { events } from "../events/schema";
 import { submissions } from "../projects/schema";
@@ -264,6 +265,29 @@ describe("judging", () => {
     // Putting it back sends it to the judges again.
     expect((await screen(orgCookie, cut, false)).status).toBe(200);
     expect((await score(event, j.cookie, cut, FULL)).status).toBe(200);
+  });
+
+  it("tells the Teams tab which projects are removed and which are being judged", async () => {
+    const event = await judgingEvent();
+    const organizer = await makeUser();
+    await giveRole(organizer, "organizer", event.id);
+    const orgCookie = await signedInCookie(organizer);
+    const j = await judge(event);
+    const scored = await project(event, "Team Ada");
+    const removed = await project(event, "Team Bo");
+    await project(event, "Team Draft", { final: false });
+    await project(event, "Team Demo", { demo: true });
+    expect((await score(event, j.cookie, scored, FULL)).status).toBe(200);
+    expect((await call(event, orgCookie, "/screening", { method: "POST", body: JSON.stringify({ submissionId: removed, removed: true }) })).status).toBe(200);
+
+    const res = await SELF.fetch(`${ORIGIN}/api/events/${event.slug}/submission/teams`, { headers: { cookie: orgCookie, origin: ORIGIN } });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as AdminTeamsResponse;
+    const byName = Object.fromEntries(body.teams.map((t) => [t.name, t.judging]));
+    expect(byName["Team Ada"]).toEqual({ removed: false, scored: 1 });
+    expect(byName["Team Bo"]).toEqual({ removed: true, scored: 0 });
+    expect(byName["Team Draft"]).toBeNull();
+    expect(byName["Team Demo"]).toBeNull();
   });
 
   it("keeps a project with the judges once a judge has scored it", async () => {

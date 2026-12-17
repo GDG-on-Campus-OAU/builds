@@ -71,6 +71,7 @@ export function useSetScreenedOut(slug: string) {
     onSettled: () => {
       void client.invalidateQueries({ queryKey: ["judging-results", slug] });
       void client.invalidateQueries({ queryKey: ["judging", slug] });
+      void client.invalidateQueries({ queryKey: ["admin-teams", slug] });
     },
   });
 }

@@ -15,6 +15,7 @@ import type { ZipEntry } from "../../lib/zip";
 import { user } from "../auth/schema";
 import type { SessionUser } from "../auth/session";
 import type { events } from "../events/schema";
+import { scores } from "../judging/schema";
 import { participants, teamMembers, teams } from "../registrations/schema";
 import { submissions } from "./schema";
 
@@ -321,9 +322,9 @@ function extensionFromKey(key: string): string {
 
 const enc = new TextEncoder();
 
-/** Everything an organizer view or export needs about one event, in 3 parallel queries (built for 300+ participants). */
+/** Everything an organizer view or export needs about one event, in 4 parallel queries (built for 300+ participants). */
 async function loadRoster(db: Db, event: Event) {
-  const [teamRows, participantRows, submissionRows] = await Promise.all([
+  const [teamRows, participantRows, submissionRows, scoreRows] = await Promise.all([
     db.select().from(teams).where(eq(teams.eventId, event.id)).orderBy(asc(teams.name)),
     db
       .select({
@@ -347,8 +348,13 @@ async function loadRoster(db: Db, event: Event) {
       .where(eq(participants.eventId, event.id))
       .orderBy(asc(participants.createdAt)),
     db.select().from(submissions).where(eq(submissions.eventId, event.id)),
+    db
+      .select({ submissionId: scores.submissionId, count: sql<number>`count(*)` })
+      .from(scores)
+      .where(eq(scores.eventId, event.id))
+      .groupBy(scores.submissionId),
   ]);
-  return { teamRows, participantRows, submissionRows };
+  return { teamRows, participantRows, submissionRows, scoreRows };
 }
 
 type Roster = Awaited<ReturnType<typeof loadRoster>>;
@@ -379,6 +385,7 @@ function buildOverview(event: Event, roster: Roster, onlySubmitted: boolean): Ad
   }
 
   const subByTeam = new Map(roster.submissionRows.map((s) => [s.teamId, s]));
+  const scoredBySub = new Map(roster.scoreRows.map((r) => [r.submissionId, Number(r.count)]));
   let fullTeams = 0;
   let submittedTeams = 0;
   let finalizedTeams = 0;
@@ -398,6 +405,7 @@ function buildOverview(event: Event, roster: Roster, onlySubmitted: boolean): Ad
       isFull,
       members,
       submission: sub ? toDto(sub, t.name) : null,
+      judging: sub?.finalizedAt && !t.isDemo ? { removed: sub.screenedOutAt !== null, scored: scoredBySub.get(sub.id) ?? 0 } : null,
     };
   });
 
