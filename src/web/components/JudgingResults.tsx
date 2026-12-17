@@ -1,9 +1,9 @@
-import { ArrowDown01Icon, ArrowUp01Icon, CrownIcon, Download04Icon } from "@hugeicons/core-free-icons";
+import { Add01Icon, ArrowDown01Icon, ArrowUp01Icon, CrownIcon, Download04Icon, Search01Icon } from "@hugeicons/core-free-icons";
 import { Fragment, useState } from "react";
 import type { EventDetail } from "../../shared/events";
 import { DISAGREEMENT_POINTS, placesOf, rubricMax, type ResultRow, type ResultsResponse, type Rubric } from "../../shared/judging";
 import { safeErrorMessage } from "../lib/api";
-import { useResults, useSetJudgingClosed } from "../lib/judging";
+import { useResults, useSetJudgingClosed, useSetShortlisted } from "../lib/judging";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { podium } from "../lib/podium";
 import { Icon } from "./Icon";
@@ -136,6 +136,70 @@ function JudgeBreakdown({ row, rubric }: { row: ResultRow; rubric: Rubric }) {
   );
 }
 
+/** Organizers pick which final projects go to the judges. Judges only see and score shortlisted ones. */
+function Shortlist({ slug, data }: { slug: string; data: ResultsResponse }) {
+  const set = useSetShortlisted(slug);
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const rows = [
+    ...data.projects.map((p) => ({ ...p, on: true })),
+    ...[...data.notShortlisted].sort((a, b) => a.projectName.localeCompare(b.projectName)).map((p) => ({ ...p, on: false })),
+  ].filter((r) => q === "" || r.projectName.toLowerCase().includes(q) || r.teamName.toLowerCase().includes(q));
+  const busyId = set.isPending ? set.variables?.id : undefined;
+  const all = data.projects.length + data.notShortlisted.length;
+
+  return (
+    <section>
+      <h2 className="text-lg font-bold sm:text-2xl">Shortlist</h2>
+      <p className="mt-1 text-sm text-ink-muted">
+        {data.projects.length} of {all} projects. Judges only see these. Taking one off keeps its scores.
+      </p>
+      <label className="mt-3 flex max-w-md items-center gap-2 border-2 border-ink bg-white px-3 focus-within:bg-chip">
+        <Icon icon={Search01Icon} size={18} />
+        <span className="sr-only">Find a project</span>
+        <input
+          className="min-h-11 w-full bg-transparent text-sm outline-none"
+          placeholder="Project or team"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      </label>
+      <ul className="mt-3 divide-y divide-ink/10 border-2 border-ink bg-white shadow-gdg-sm">
+        {rows.length === 0 ? <li className="px-4 py-4 text-sm text-ink-muted">No project matches that.</li> : null}
+        {rows.map((r) => (
+          <li key={r.id} className={`flex items-center gap-3 px-3 py-2.5 sm:px-4 ${r.on ? "bg-ok-bg/40" : ""}`}>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-bold">{r.projectName}</span>
+              <span className="block truncate text-xs text-ink-muted">{r.teamName}</span>
+            </span>
+            {r.on ? <span className="hidden font-mono text-[11px] font-bold tracking-wider text-ok uppercase sm:inline">Shortlisted</span> : null}
+            <button
+              type="button"
+              className={`${r.on ? "btn-quiet" : "btn-primary"} min-h-10 shrink-0 px-3 text-sm`}
+              disabled={busyId === r.id}
+              onClick={() => set.mutate({ id: r.id, shortlisted: !r.on })}
+            >
+              {r.on ? (
+                "Remove"
+              ) : (
+                <>
+                  <Icon icon={Add01Icon} size={16} />
+                  Add
+                </>
+              )}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {set.error ? (
+        <p role="alert" className="mt-2 text-sm text-bad">
+          {safeErrorMessage(set.error)}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 export function JudgingResults({ event, canManage }: { event: EventDetail; canManage: boolean }) {
   const { data, isPending, error } = useResults(event.slug);
   const setClosed = useSetJudgingClosed(event.slug);
@@ -212,7 +276,7 @@ export function JudgingResults({ event, canManage }: { event: EventDetail; canMa
       ) : null}
 
       <section>
-        <h2 className="text-lg font-bold sm:text-2xl">Every project</h2>
+        <h2 className="text-lg font-bold sm:text-2xl">Shortlisted projects</h2>
         <p className="mt-1 text-sm text-ink-muted">Tap a project to see each judge&apos;s scores and notes.</p>
         <div className="mt-3 overflow-x-auto border-2 border-ink bg-white shadow-gdg-sm">
           <table className="w-full min-w-[720px] text-sm">
@@ -231,6 +295,13 @@ export function JudgingResults({ event, canManage }: { event: EventDetail; canMa
               </tr>
             </thead>
             <tbody>
+              {data.projects.length === 0 ? (
+                <tr>
+                  <td colSpan={rubric.criteria.length + 5} className="px-3 py-4 text-ink-muted">
+                    Nothing on the shortlist yet. Add projects below.
+                  </td>
+                </tr>
+              ) : null}
               {data.projects.map((r) => {
                 const isOpen = openRow === r.id;
                 return (
@@ -275,6 +346,8 @@ export function JudgingResults({ event, canManage }: { event: EventDetail; canMa
           </table>
         </div>
       </section>
+
+      {canManage ? <Shortlist slug={event.slug} data={data} /> : null}
 
       <ConfirmDialog
         open={confirm}

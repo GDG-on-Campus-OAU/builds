@@ -61,3 +61,16 @@ export function useSetJudgingClosed(slug: string) {
     },
   });
 }
+
+/** Put a final project on the judging shortlist or take it off. Judges only see shortlisted projects. */
+export function useSetShortlisted(slug: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, shortlisted }: { id: string; shortlisted: boolean }) =>
+      api(`${base(slug)}/shortlist`, { method: "POST", body: JSON.stringify({ submissionId: id, shortlisted }) }),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ["judging-results", slug] });
+      void client.invalidateQueries({ queryKey: ["judging", slug] });
+    },
+  });
+}

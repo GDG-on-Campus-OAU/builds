@@ -50,6 +50,13 @@
       "when": 1797507658993,
       "tag": "0006_whole_giant_man",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797541525973,
+      "tag": "0007_nosy_purifiers",
+      "breakpoints": true
     }
   ]
 }

@@ -18,7 +18,7 @@ const marks = (technical: number, creativity: number, impact: number, demo: numb
 type Event = Awaited<ReturnType<typeof makeEvent>>;
 
 /** A team with one member and a submission, written straight to the database. */
-async function project(event: Event, name: string, opts: { final?: boolean; demo?: boolean; member?: SessionUser } = {}) {
+async function project(event: Event, name: string, opts: { final?: boolean; demo?: boolean; member?: SessionUser; shortlisted?: boolean } = {}) {
   const member = opts.member ?? (await makeUser());
   const teamId = crypto.randomUUID();
   await db().insert(teams).values({ id: teamId, eventId: event.id, name, nameKey: name.toLowerCase(), inviteCode: crypto.randomUUID(), leaderUserId: member.id, isDemo: opts.demo ?? false });
@@ -37,6 +37,7 @@ async function project(event: Event, name: string, opts: { final?: boolean; demo
     presentationUrl: "https://example.com/demo",
     screenshotKey: "x.png",
     finalizedAt: opts.final === false ? null : new Date(),
+    shortlistedAt: opts.final === false || opts.shortlisted === false ? null : new Date(),
   });
   return id;
 }
@@ -231,5 +232,73 @@ describe("judging", () => {
     );
     expect(results.every((r) => r.ok)).toBe(true);
     expect(await db().select().from(scores).where(eq(scores.submissionId, id))).toHaveLength(1);
+  });
+
+  it("shows and scores only shortlisted projects, and only organizers change the shortlist", async () => {
+    const event = await judgingEvent();
+    const organizer = await makeUser();
+    await giveRole(organizer, "organizer", event.id);
+    const orgCookie = await signedInCookie(organizer);
+    const j = await judge(event);
+    const on = await project(event, "Team Ada");
+    const off = await project(event, "Team Bo", { shortlisted: false });
+    const shortlist = (cookie: string, submissionId: string, shortlisted: boolean) =>
+      call(event, cookie, "/shortlist", { method: "POST", body: JSON.stringify({ submissionId, shortlisted }) });
+
+    const view = (await (await call(event, j.cookie, "")).json()) as JudgingResponse;
+    expect(view.projects.map((p) => p.id)).toEqual([on]);
+    expect((await score(event, j.cookie, off, FULL)).status).toBe(404);
+    expect(await db().select().from(scores).where(eq(scores.submissionId, off))).toHaveLength(0);
+
+    // A judge can't change the shortlist.
+    expect((await shortlist(j.cookie, off, true)).status).toBe(403);
+
+    const before = (await (await call(event, orgCookie, "/results")).json()) as ResultsResponse;
+    expect(before.projects.map((p) => p.id)).toEqual([on]);
+    expect(before.notShortlisted.map((p) => p.id)).toEqual([off]);
+
+    expect((await shortlist(orgCookie, off, true)).status).toBe(200);
+    expect((await score(event, j.cookie, off, FULL)).status).toBe(200);
+    const after = (await (await call(event, j.cookie, "")).json()) as JudgingResponse;
+    expect(after.projects.map((p) => p.id).sort()).toEqual([on, off].sort());
+  });
+
+  it("takes a project off the shortlist without losing its scores", async () => {
+    const event = await judgingEvent();
+    const organizer = await makeUser();
+    await giveRole(organizer, "organizer", event.id);
+    const orgCookie = await signedInCookie(organizer);
+    const j = await judge(event);
+    const id = await project(event, "Team Ada");
+    const shortlist = (shortlisted: boolean) => call(event, orgCookie, "/shortlist", { method: "POST", body: JSON.stringify({ submissionId: id, shortlisted }) });
+    expect((await score(event, j.cookie, id, FULL)).status).toBe(200);
+
+    expect((await shortlist(false)).status).toBe(200);
+    const hidden = (await (await call(event, orgCookie, "/results")).json()) as ResultsResponse;
+    expect(hidden.projects).toHaveLength(0);
+    expect(((await (await call(event, j.cookie, "")).json()) as JudgingResponse).projects).toHaveLength(0);
+    expect(await db().select().from(scores).where(eq(scores.submissionId, id))).toHaveLength(1);
+
+    expect((await shortlist(true)).status).toBe(200);
+    const back = (await (await call(event, orgCookie, "/results")).json()) as ResultsResponse;
+    expect(back.projects[0]).toMatchObject({ id, average: 100, judgeCount: 1 });
+  });
+
+  it("refuses to shortlist drafts, the demo team and other events' projects", async () => {
+    const event = await judgingEvent();
+    const other = await judgingEvent();
+    const organizer = await makeUser();
+    await giveRole(organizer, "organizer", event.id);
+    const orgCookie = await signedInCookie(organizer);
+    const draft = await project(event, "Team Draft", { final: false });
+    const demo = await project(event, "Team Demo", { demo: true, shortlisted: false });
+    const elsewhere = await project(other, "Team Away", { shortlisted: false });
+    for (const submissionId of [draft, demo, elsewhere, "nope"]) {
+      const r = await call(event, orgCookie, "/shortlist", { method: "POST", body: JSON.stringify({ submissionId, shortlisted: true }) });
+      expect(r.status).toBe(404);
+    }
+    const rows = await db().select({ s: submissions.shortlistedAt }).from(submissions).where(eq(submissions.eventId, other.id));
+    expect(rows.every((r) => r.s === null)).toBe(true);
+    expect((await call(event, orgCookie, "/shortlist", { method: "POST", body: "{}" })).status).toBe(400);
   });
 });

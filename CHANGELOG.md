@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Changed
+- Judging shortlist. Organizers pick which final projects go to the judges in a new Shortlist section on the Results tab, with a search box and an Add or Remove button on each project. Judges only see, open and score shortlisted projects; the server refuses a score for anything else. Taking a project off keeps its scores, and they come back if it's added again. Results rank only the shortlist. Until something is shortlisted, judges see "The shortlist isn't ready yet."
 - A judge's Scored tab ranks their own scores, highest first, with gold, silver and bronze crowns for their 1st, 2nd and 3rd. It moves as they score. They still see only their own scores.
 - Results show places as judges score: a podium for 1st, 2nd and 3rd with gold, silver and bronze crowns, and the same crowns in the chart and the table. Equal scores share a place, and the CSV uses the same places. The Results tab no longer runs off the side of a phone screen.
 - The admin dashboard is simpler: the Judging Sheet, Email everyone and Download (.zip) buttons, the "Judging open" line, the Final scores chart (the podium shows the top three) and the Judges row are hidden for now. Each is one switch in the code to bring back.

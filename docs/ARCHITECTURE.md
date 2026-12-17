@@ -31,7 +31,7 @@ Each business area is a folder in `src/server/modules/` that owns its tables, ru
 | `projects` | Team project submissions (3 questions, links, private R2 screenshot), one per full team | Built |
 | `votes` | One vote per project, daily caps, no self-votes | Next |
 | `leaderboard` | Individual and track scores from the event's scoring | Next |
-| `judging` | Judges' scores against the event's rubric, averages, close and reopen | Built |
+| `judging` | Judges' scores against the event's rubric, averages, the shortlist, close and reopen | Built |
 
 ### Request flow
 
@@ -45,8 +45,8 @@ Each business area is a folder in `src/server/modules/` that owns its tables, ru
 
 - **Anyone:** see live and finished events, projects and leaderboards.
 - **Signed-in person:** submit projects, vote (rules come with the `votes` module).
-- **Judge** (per event): score final projects against the event's rubric at `/judge`, see only their own scores, never their own team's project.
-- **Organizer** (per event): change the event, see and export registrations, review signup screenshots, add judges and organizers, read the audit log, see every judge's score and the averages (read only), close and reopen judging.
+- **Judge** (per event): score shortlisted final projects against the event's rubric at `/judge`, see only their own scores, never their own team's project.
+- **Organizer** (per event): change the event, see and export registrations, review signup screenshots, add judges and organizers, read the audit log, see every judge's score and the averages (read only), pick the judging shortlist, close and reopen judging.
 - **Super admin** (global): everything an organizer can do on every event, create events, add super admins, and email everyone registered (the deadline email).
 
 Permissions are listed once in `src/shared/access.ts`. Roles are rows in `user_roles` with a scope of `global` or an event id. Routes ask `requirePermission("proof:review", eventScope)`; the access module never imports events (the API entry passes it the slug lookup). The audit log is append-only. The first super admin is added with `pnpm role:grant`, everyone after from the app.
@@ -66,6 +66,7 @@ Permissions are listed once in `src/shared/access.ts`. Roles are rows in `user_r
 - **2026-12-16** A deadline stored to the minute lasts the whole minute, because the site shows "11:59 pm". Deadlines count from when a request reached the Worker, not when its upload finished, with 5 minutes (`UPLOAD_GRACE_MS`, a minute less than the browser's upload limit) for the upload to finish. Students submit from phones on slow data near the deadline.
 - **2026-12-16** The submit form keeps unsaved answers in the phone's `localStorage` (`src/web/lib/localDraft.ts`), tagged with the server version it was typed on. It comes back only if the server still has that version, so an old copy never replaces newer saved text that Final submission would then lock. Low-end phones reload the tab after the photo picker. Only project text is kept, never files or secrets; it is removed once saved, when the project locks, and on sign-out.
 - **2026-12-17** Judging is built in the app. Each event stores its rubric (`events.rubric`, criteria with a max and the Strong to Weak bands) so the next hackathon can score differently. One row per judge per project (`scores`), half points allowed. A project's final score is the average of the judges who scored it, not of all judges. Judging opens when submissions close and organizers close it by hand (`events.judging_closed_at`). The organizers' own test team is marked `teams.is_demo` and left out. The Google Sheet stays as a backup for this event.
+- **2026-12-17** Judging has a shortlist (`submissions.shortlisted_at`). Organizers screen the final projects and judges only see and score shortlisted ones; the score write checks it too. Taking a project off keeps its scores but leaves them out of the results until it's back.
 
 ## Known gaps
 

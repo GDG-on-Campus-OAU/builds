@@ -121,7 +121,12 @@ function ProjectList({ data, onOpen }: { data: JudgingResponse; onOpen: (id: str
         <Progress done={done} total={scorable.length} />
       </div>
 
-      {shown.length === 0 ? (
+      {data.projects.length === 0 ? (
+        <div className="panel mt-4 p-6 text-center sm:p-10">
+          <p className="font-bold">The shortlist isn't ready yet.</p>
+          <p className="mt-1 text-sm text-ink-muted">Projects show here once the organizers pick them.</p>
+        </div>
+      ) : shown.length === 0 ? (
         <div className="panel mt-4 p-6 text-center sm:p-10">
           <p className="font-bold">{filter === "todo" ? "You've scored every project." : "Nothing here yet."}</p>
           {filter === "todo" ? <p className="mt-1 text-sm text-ink-muted">Thank you. You can still open any project to change your score.</p> : null}
