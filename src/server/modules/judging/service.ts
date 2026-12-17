@@ -45,6 +45,7 @@ function finalProjects(db: Db, eventId: string) {
       presentationUrl: submissions.presentationUrl,
       githubUrl: submissions.githubUrl,
       screenedOutAt: submissions.screenedOutAt,
+      topic: submissions.judgingTopic,
     })
     .from(submissions)
     .innerJoin(teams, eq(teams.id, submissions.teamId))

@@ -1,4 +1,4 @@
-import { ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, ArrowUpRight01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, ArrowUpRight01Icon, Tag01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
 import { cleanMarkInput, NOTES_MAX, placesOf, rubricMax, scoreSchema, type JudgeProject, type JudgingResponse, type Rubric, type RubricCriterion } from "../../shared/judging";
@@ -150,6 +150,12 @@ function ProjectList({ data, onOpen }: { data: JudgingResponse; onOpen: (id: str
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-lg font-bold text-ink">{p.projectName}</span>
                   <span className="block truncate text-sm text-ink-muted">{p.teamName}</span>
+                  {p.topic ? (
+                    <span className="mt-1 flex items-center gap-1.5 text-xs text-ink-muted">
+                      <Icon icon={Tag01Icon} size={13} />
+                      {p.topic}
+                    </span>
+                  ) : null}
                 </span>
                 <span className="shrink-0">
                   <RowEnd project={p} max={max} />
@@ -498,7 +504,13 @@ export function Judge() {
       {data.state === "closed" ? (
         <p className="mt-2 border-2 border-ink bg-wait-bg px-3 py-2 text-sm font-bold sm:inline-block">Judging is closed. Scores are final.</p>
       ) : (
+        <>
         <p className="mt-2 text-sm text-ink-muted sm:text-base">Score each project on your own. Other judges can't see your scores.</p>
+        <p className="mt-1 flex items-center gap-1.5 text-xs text-ink-muted">
+          <Icon icon={Tag01Icon} size={13} />
+          The word under each team says what the project is about.
+        </p>
+        </>
       )}
       {open ? (
         <ProjectDetail slug={event.slug} data={data} project={open} onBack={() => go(null)} onGo={(id) => go(id)} onNext={nextUnscored ? () => go(nextUnscored.id) : null} />

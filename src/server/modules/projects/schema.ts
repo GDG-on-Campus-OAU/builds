@@ -35,6 +35,8 @@ export const submissions = sqliteTable(
     screenedOutAt: integer("screened_out_at", { mode: "timestamp_ms" }),
     /** Where this project sits in the judges' list, set by organizers. Projects without one come after, by team name. */
     judgingOrder: integer("judging_order"),
+    /** One word organizers give a project for the judges' list, such as "Housing". */
+    judgingTopic: text("judging_topic"),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().default(now),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().default(now),
   },

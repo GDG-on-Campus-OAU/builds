@@ -78,6 +78,8 @@ export type JudgeProject = {
   liveUrl: string;
   presentationUrl: string;
   githubUrl: string | null;
+  /** One word organizers set for what the project is about, such as "Housing". */
+  topic: string | null;
   /** The judge is on this team, so they can't score it. */
   ownTeam: boolean;
   myScore: MyScore | null;
