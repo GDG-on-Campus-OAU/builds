@@ -5,6 +5,8 @@ import {
   DISAGREEMENT_POINTS,
   judgeLabel,
   marksTotal,
+  compareRanked,
+  middleOf,
   round2,
   type JudgeProject,
   type JudgeScore,
@@ -162,13 +164,13 @@ export async function saveScore(
 
 /** Plain average of the judges who scored a project: their totals added up, divided by how many they are. */
 export function averageOf(rows: Array<{ marks: Record<string, number>; total: number }>, criteriaIds: string[]) {
-  if (rows.length === 0) return { average: null, criteriaAverage: {}, spread: 0 };
+  if (rows.length === 0) return { average: null, middle: null, criteriaAverage: {}, spread: 0 };
   const sum = rows.reduce((n, r) => n + r.total, 0);
   const criteriaAverage = Object.fromEntries(
     criteriaIds.map((id) => [id, round2(rows.reduce((n, r) => n + (r.marks[id] ?? 0), 0) / rows.length)]),
   );
   const totals = rows.map((r) => r.total);
-  return { average: round2(sum / rows.length), criteriaAverage, spread: round2(Math.max(...totals) - Math.min(...totals)) };
+  return { average: round2(sum / rows.length), middle: middleOf(totals), criteriaAverage, spread: round2(Math.max(...totals) - Math.min(...totals)) };
 }
 
 /** Organizers' read-only view of the projects with the judges: every judge's score and each average, highest first. */
@@ -213,7 +215,7 @@ export async function resultsView(db: Db, event: EventRow, now: number): Promise
     const list = byProject.get(p.id) ?? [];
     return { id: p.id, teamName: p.teamName, projectName: p.projectName, liveUrl: p.liveUrl, judgeCount: list.length, scores: list, ...averageOf(list, ids) };
   });
-  rows.sort((a, b) => (b.average ?? -1) - (a.average ?? -1) || a.teamName.localeCompare(b.teamName));
+  rows.sort(compareRanked);
 
   // Anyone who scored counts as a judge here too, even if their role was later removed, so no score is hidden.
   const judges = new Map(judgeRows.map((j) => [j.id, { ...j, scored: 0 }]));
@@ -257,7 +259,7 @@ export async function leaderboardView(db: Db, event: EventRow, now: number): Pro
   }
   const rows: LeaderboardRow[] = projects.map((p) => {
     const list = byProject.get(p.id) ?? [];
-    const { average, criteriaAverage } = averageOf(list, ids);
+    const { average, middle, criteriaAverage } = averageOf(list, ids);
     const reviews: LeaderboardReview[] = list.map((s, i) => ({
       label: judgeLabel(i),
       marks: s.marks,
@@ -270,12 +272,13 @@ export async function leaderboardView(db: Db, event: EventRow, now: number): Pro
       projectName: p.projectName,
       liveUrl: p.liveUrl,
       average,
+      middle,
       criteriaAverage,
       judgeCount: list.length,
       reviews,
     };
   });
-  rows.sort((a, b) => (b.average ?? -1) - (a.average ?? -1) || a.teamName.localeCompare(b.teamName));
+  rows.sort(compareRanked);
   return { state: judgingState(event, now), rubric: event.rubric ?? null, projects: rows };
 }
 

@@ -105,6 +105,8 @@ export type ResultRow = {
   liveUrl: string;
   /** Average of the judges who scored this project. Null until someone has. */
   average: number | null;
+  /** Middle judge's total (the median). Breaks a tie in the average: the higher middle score ranks higher. */
+  middle: number | null;
   criteriaAverage: Record<string, number>;
   judgeCount: number;
   /** Highest minus lowest total, so organizers can see where judges disagree. */
@@ -139,6 +141,8 @@ export type LeaderboardRow = {
   liveUrl: string;
   /** Average of the judges who scored this project. Null until someone has. */
   average: number | null;
+  /** Middle judge's total (the median). Breaks a tie in the average: the higher middle score ranks higher. */
+  middle: number | null;
   criteriaAverage: Record<string, number>;
   judgeCount: number;
   reviews: LeaderboardReview[];
@@ -278,15 +282,35 @@ export const BUILDERS_JAM_RUBRIC: Rubric = {
   ],
 };
 
-/** Rank by final score, highest first. Equal scores share a place (1, 1, 3). Unscored projects get none. */
-export function placesOf(rows: readonly { id: string; average: number | null }[]): Map<string, number> {
+/** Middle value of the judges' totals (the median). Null when nobody has scored. */
+export function middleOf(totals: readonly number[]): number | null {
+  if (totals.length === 0) return null;
+  const sorted = [...totals].sort((a, b) => a - b);
+  const half = Math.floor(sorted.length / 2);
+  const mid = sorted.length % 2 ? sorted[half]! : (sorted[half - 1]! + sorted[half]!) / 2;
+  return Math.round(mid * 100) / 100;
+}
+
+type Ranked = { average: number | null; middle?: number | null; teamName: string };
+
+/** Ranking order: higher average first; on an equal average, the higher middle judge score; then team name. */
+export function compareRanked(a: Ranked, b: Ranked): number {
+  return (b.average ?? -1) - (a.average ?? -1) || (b.middle ?? -1) - (a.middle ?? -1) || a.teamName.localeCompare(b.teamName);
+}
+
+/**
+ * Places from rows already in ranking order. An equal average is split by the middle judge score; only rows equal
+ * on both share a place (1, 1, 3). Unscored projects get none.
+ */
+export function placesOf(rows: readonly { id: string; average: number | null; middle?: number | null }[]): Map<string, number> {
   const places = new Map<string, number>();
-  let prev: number | null = null;
+  let prev: { average: number; middle: number | null } | null = null;
   let place = 0;
   rows.forEach((r, i) => {
     if (r.average === null) return;
-    if (r.average !== prev) place = i + 1;
-    prev = r.average;
+    const middle = r.middle ?? null;
+    if (!prev || r.average !== prev.average || middle !== prev.middle) place = i + 1;
+    prev = { average: r.average, middle };
     places.set(r.id, place);
   });
   return places;
