@@ -3,12 +3,16 @@ import type { Db } from "../../db";
 import { deadlineEnd } from "../../../shared/events";
 import {
   DISAGREEMENT_POINTS,
+  judgeLabel,
   marksTotal,
   round2,
   type JudgeProject,
   type JudgeScore,
   type JudgingResponse,
   type JudgingState,
+  type LeaderboardResponse,
+  type LeaderboardReview,
+  type LeaderboardRow,
   type ResultRow,
   type ResultsResponse,
 } from "../../../shared/judging";
@@ -220,6 +224,59 @@ export async function resultsView(db: Db, event: EventRow, now: number): Promise
     judges.set(s.judgeId, j);
   }
   return { state: judgingState(event, now), rubric: event.rubric ?? null, judges: [...judges.values()], projects: rows, screenedOut };
+}
+
+/**
+ * Public read-only leaderboard: ranked final projects with their live links and anonymized judge reviews
+ * ("Judge A", "Judge B", "Judge C", ...). Never reads or returns judge names or user IDs.
+ */
+export async function leaderboardView(db: Db, event: EventRow, now: number): Promise<LeaderboardResponse> {
+  const [finals, all] = await Promise.all([
+    finalProjects(db, event.id),
+    db
+      .select({
+        submissionId: scores.submissionId,
+        judgeId: scores.judgeUserId,
+        marks: scores.marks,
+        total: scores.total,
+        notes: scores.notes,
+      })
+      .from(scores)
+      .where(eq(scores.eventId, event.id))
+      .orderBy(asc(scores.judgeUserId)),
+  ]);
+  const ids = event.rubric?.criteria.map((c) => c.id) ?? [];
+  const projects = finals.filter((p) => !p.screenedOutAt);
+  const judged = new Set(projects.map((p) => p.id));
+  const byProject = new Map<string, Array<{ marks: Record<string, number>; total: number; notes: string }>>();
+  for (const s of all) {
+    if (!judged.has(s.submissionId)) continue;
+    const list = byProject.get(s.submissionId) ?? [];
+    list.push({ marks: s.marks, total: s.total, notes: s.notes });
+    byProject.set(s.submissionId, list);
+  }
+  const rows: LeaderboardRow[] = projects.map((p) => {
+    const list = byProject.get(p.id) ?? [];
+    const { average, criteriaAverage } = averageOf(list, ids);
+    const reviews: LeaderboardReview[] = list.map((s, i) => ({
+      label: judgeLabel(i),
+      marks: s.marks,
+      total: s.total,
+      notes: s.notes,
+    }));
+    return {
+      id: p.id,
+      teamName: p.teamName,
+      projectName: p.projectName,
+      liveUrl: p.liveUrl,
+      average,
+      criteriaAverage,
+      judgeCount: list.length,
+      reviews,
+    };
+  });
+  rows.sort((a, b) => (b.average ?? -1) - (a.average ?? -1) || a.teamName.localeCompare(b.teamName));
+  return { state: judgingState(event, now), rubric: event.rubric ?? null, projects: rows };
 }
 
 export const isDisagreement = (row: Pick<ResultRow, "judgeCount" | "spread">) => row.judgeCount > 1 && row.spread >= DISAGREEMENT_POINTS;

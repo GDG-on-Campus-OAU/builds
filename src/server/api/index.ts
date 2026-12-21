@@ -35,6 +35,7 @@ const PUBLIC_ROUTES: ReadonlyArray<{ method: string; path: RegExp }> = [
   { method: "*", path: /^\/api\/auth(\/|$)/ },
   { method: "GET", path: /^\/api\/events(\/[^/]+)?\/?$/ },
   { method: "GET", path: /^\/api\/events\/[^/]+\/registration\/stats$/ },
+  { method: "GET", path: /^\/api\/events\/[^/]+\/judging\/leaderboard$/ },
   { method: "GET", path: /^\/api\/events\/[^/]+\/countdown\.gif$/ },
 ];
 
@@ -47,6 +48,7 @@ const SESSIONLESS: ReadonlyArray<RegExp> = [
   /^\/api\/health$/,
   /^\/api\/events\/?$/,
   /^\/api\/events\/[^/]+\/registration\/stats$/,
+  /^\/api\/events\/[^/]+\/judging\/leaderboard$/,
   /^\/api\/events\/[^/]+\/countdown\.gif$/,
 ];
 

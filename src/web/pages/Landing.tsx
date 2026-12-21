@@ -71,7 +71,13 @@ function RegisterButton({ event, variant = "primary" }: { event: EventDetail; va
   const { data: reg } = useMyRegistration(event.slug, Boolean(me));
 
   if (!event.registrationOpen) {
-    return <p className={variant === "green" ? "font-bold text-white/80" : "font-bold text-ink-muted"}>Registration is closed.</p>;
+    const cls = variant === "green" ? "btn-green w-full px-6 sm:w-auto sm:px-7" : "btn-primary w-full px-6 sm:w-auto sm:px-7";
+    return (
+      <Link to="/leaderboard" className={cls}>
+        View leaderboard
+        <Icon icon={ArrowRight01Icon} size={18} />
+      </Link>
+    );
   }
   const label = reg?.team ? "Go to your team" : reg?.registered ? "Finish your team" : "Register your team";
   const cls = variant === "green" ? "btn-green w-full px-6 sm:w-auto sm:px-7" : "btn-primary w-full px-6 sm:w-auto sm:px-7";
@@ -151,19 +157,15 @@ function Hero({ event }: { event: EventDetail }) {
         {theme ? <p className="mx-auto max-w-xl text-[13px] leading-relaxed font-medium text-ink/90 sm:text-xl">{theme}</p> : null}
 
         <div className="flex flex-col items-center justify-center gap-2.5 pt-1 sm:flex-row sm:gap-3.5 sm:pt-3">
+          <Link to="/leaderboard" className="btn-primary w-full px-6 sm:w-auto sm:px-7">
+            View leaderboard
+            <Icon icon={ArrowRight01Icon} size={18} />
+          </Link>
           {staff ? (
-            <Link to="/admin" className="btn-primary w-full px-6 sm:w-auto sm:px-7">
+            <Link to="/admin" className="btn-quiet w-full px-6 sm:w-auto sm:px-7">
               Open Admin Dashboard
-              <Icon icon={ArrowRight01Icon} size={18} />
             </Link>
-          ) : (
-            <>
-              <RegisterButton event={event} />
-              <a href="#how-to-enter" className="btn-quiet w-full px-6 sm:w-auto sm:px-7">
-                How to enter
-              </a>
-            </>
-          )}
+          ) : null}
         </div>
       </div>
     </section>

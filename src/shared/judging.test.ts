@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanMarkInput, placesOf, type ResultRow } from "./judging";
+import { cleanMarkInput, judgeLabel, placesOf, type ResultRow } from "./judging";
 
 const row = (id: string, average: number | null): ResultRow => ({
   id,
@@ -53,5 +53,15 @@ describe("cleanMarkInput", () => {
     expect(cleanMarkInput("4a2", 50)).toBe("42");
     expect(cleanMarkInput("7.5.5", 50)).toBe("7.5");
     expect(cleanMarkInput("7.25", 50)).toBe("7.2");
+  });
+});
+
+describe("judgeLabel", () => {
+  it("labels judges alphabetically without revealing names", () => {
+    expect(judgeLabel(0)).toBe("Judge A");
+    expect(judgeLabel(1)).toBe("Judge B");
+    expect(judgeLabel(2)).toBe("Judge C");
+    expect(judgeLabel(25)).toBe("Judge Z");
+    expect(judgeLabel(26)).toBe("Judge AA");
   });
 });

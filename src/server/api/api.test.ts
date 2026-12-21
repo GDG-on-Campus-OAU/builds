@@ -16,6 +16,8 @@ describe("api", () => {
     expect(isPublicRoute("GET", "/api/events")).toBe(true);
     expect(isPublicRoute("GET", "/api/events/builder-jam")).toBe(true);
     expect(isPublicRoute("GET", "/api/events/builder-jam/registration/stats")).toBe(true);
+    expect(isPublicRoute("GET", "/api/events/builder-jam/judging/leaderboard")).toBe(true);
+    expect(isPublicRoute("GET", "/api/events/builder-jam/judging/results")).toBe(false);
     expect(isPublicRoute("GET", "/api/events/builder-jam/registration")).toBe(false);
     expect(isPublicRoute("GET", "/api/events/builder-jam/registration/export.csv")).toBe(false);
     expect(isPublicRoute("GET", "/api/events/builder-jam/registration/participants")).toBe(false);

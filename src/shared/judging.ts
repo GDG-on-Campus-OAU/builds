@@ -124,6 +124,43 @@ export type ResultsResponse = {
 
 export type ScreenedOutProject = { id: string; teamName: string; projectName: string; liveUrl: string };
 
+/** One anonymized judge review on the public leaderboard (never carries a judge's name or user ID). */
+export type LeaderboardReview = {
+  label: string;
+  marks: Record<string, number>;
+  total: number;
+  notes: string;
+};
+
+export type LeaderboardRow = {
+  id: string;
+  teamName: string;
+  projectName: string;
+  liveUrl: string;
+  /** Average of the judges who scored this project. Null until someone has. */
+  average: number | null;
+  criteriaAverage: Record<string, number>;
+  judgeCount: number;
+  reviews: LeaderboardReview[];
+};
+
+export type LeaderboardResponse = {
+  state: JudgingState;
+  rubric: Rubric | null;
+  projects: LeaderboardRow[];
+};
+
+/** Anonymous judge label: 0 -> "Judge A", 1 -> "Judge B", ..., 26 -> "Judge AA". */
+export function judgeLabel(index: number): string {
+  let n = index;
+  let letters = "";
+  do {
+    letters = String.fromCharCode(65 + (n % 26)) + letters;
+    n = Math.floor(n / 26) - 1;
+  } while (n >= 0);
+  return `Judge ${letters}`;
+}
+
 /** Judges are this far apart on one project's total before the results flag it. */
 export const DISAGREEMENT_POINTS = 20;
 
