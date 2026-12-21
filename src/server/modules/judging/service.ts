@@ -52,6 +52,7 @@ function finalProjects(db: Db, eventId: string) {
       githubUrl: submissions.githubUrl,
       screenedOutAt: submissions.screenedOutAt,
       topic: submissions.judgingTopic,
+      organizerNote: submissions.organizerNote,
     })
     .from(submissions)
     .innerJoin(teams, eq(teams.id, submissions.teamId))
@@ -276,6 +277,7 @@ export async function leaderboardView(db: Db, event: EventRow, now: number): Pro
       criteriaAverage,
       judgeCount: list.length,
       reviews,
+      organizerNote: p.organizerNote ?? null,
     };
   });
   rows.sort(compareRanked);

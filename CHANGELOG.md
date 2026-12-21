@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Changed
+- Organizers can attach a note to a project (`submissions.organizer_note`, set in the database). It shows in red under the project on the public leaderboard, as "Organizers' note", never as a judge's comment.
 - A tie in the average score is now split by the middle judge score (the median of the judges' totals): the higher one ranks higher. Only projects equal on both share a place. Applies to the public leaderboard, Results and its CSV. No score is changed. The leaderboard says so under All projects: "Equal averages are split by the middle judge's score."
 - Judges' list shows one word under each team for what the project is about (`submissions.judging_topic`), with a line under the page intro explaining it.
 - Judges see projects in a running order organizers set (`submissions.judging_order`), so similar projects sit together. Projects without a place come after, by team name.

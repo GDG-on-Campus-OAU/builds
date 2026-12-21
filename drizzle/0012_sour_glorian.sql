@@ -1,0 +1,1 @@
+ALTER TABLE `submissions` ADD `organizer_note` text;

@@ -146,6 +146,8 @@ export type LeaderboardRow = {
   criteriaAverage: Record<string, number>;
   judgeCount: number;
   reviews: LeaderboardReview[];
+  /** A note from the organizers about this project, shown in red. Null for most projects. */
+  organizerNote: string | null;
 };
 
 export type LeaderboardResponse = {
