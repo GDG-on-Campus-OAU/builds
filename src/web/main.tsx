@@ -18,6 +18,7 @@ const router = createBrowserRouter([
     errorElement: <PageLoadError />,
     children: [
       { path: "/", element: <Landing /> },
+      { path: "/leaderboard", ...page(() => import("./pages/Leaderboard").then((m) => ({ Component: m.Leaderboard }))) },
       { path: "/register", ...page(() => import("./pages/Register").then((m) => ({ Component: m.Register }))) },
       { path: "/submit", ...page(() => import("./pages/Submit").then((m) => ({ Component: m.Submit }))) },
       { path: "/join/:code", ...page(() => import("./pages/Join").then((m) => ({ Component: m.Join }))) },

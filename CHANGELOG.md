@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Changed
+- A tie in the average score is now split by the middle judge score (the median of the judges' totals): the higher one ranks higher. Only projects equal on both share a place. Applies to the public leaderboard, Results and its CSV. No score is changed.
 - Judges' list shows one word under each team for what the project is about (`submissions.judging_topic`), with a line under the page intro explaining it.
 - Judges see projects in a running order organizers set (`submissions.judging_order`), so similar projects sit together. Projects without a place come after, by team name.
 - Screening moved to the Teams tab. Each final project's card has a small box beside its Finalized badge: tap it to remove the project from judging, tap again to put it back. The team's popup has the same button. A project a judge has scored shows a scales mark instead and can't be removed. The Screening section in Results is gone; Results just says how many are removed.

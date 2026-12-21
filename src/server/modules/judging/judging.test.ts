@@ -2,7 +2,7 @@ import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { actor, db, giveRole, makeEvent, makeUser, signedInCookie } from "../../../../test/helpers";
-import { BUILDERS_JAM_RUBRIC, type JudgingResponse, type ResultsResponse } from "../../../shared/judging";
+import { BUILDERS_JAM_RUBRIC, type JudgingResponse, type LeaderboardResponse, type ResultsResponse } from "../../../shared/judging";
 import type { AdminTeamsResponse } from "../../../shared/projects";
 import type { SessionUser } from "../auth/session";
 import { events } from "../events/schema";
@@ -364,5 +364,49 @@ describe("judging", () => {
     const rows = await db().select({ out: submissions.screenedOutAt }).from(submissions).where(eq(submissions.eventId, other.id));
     expect(rows.every((r) => r.out === null)).toBe(true);
     expect((await call(event, orgCookie, "/screening", { method: "POST", body: "{}" })).status).toBe(400);
+  });
+
+  it("serves a public read-only leaderboard with project links and anonymous Judge A/B/C comments", async () => {
+    const event = await judgingEvent();
+    const draftEvent = await judgingEvent({ status: "draft" });
+    const [a, b, c] = [await judge(event), await judge(event), await judge(event)];
+    const high = await project(event, "Team High");
+    const low = await project(event, "Team Low");
+    await project(event, "Team Screened", { screenedOut: true });
+    await project(event, "Team Draft", { final: false });
+    await project(event, "Team Demo", { demo: true });
+
+    await score(event, a.cookie, high, marks(45, 18, 18, 9), "Great Novac webhook verification.");
+    await score(event, b.cookie, high, marks(40, 16, 16, 8), "Smooth demo and clear campus value.");
+    await score(event, c.cookie, high, marks(35, 14, 14, 7), "Solid build overall.");
+    await score(event, a.cookie, low, marks(20, 10, 10, 5), "Needs better error handling.");
+
+    // Draft events stay hidden.
+    expect((await SELF.fetch(`${ORIGIN}/api/events/${draftEvent.slug}/judging/leaderboard`)).status).toBe(404);
+
+    // Public: no cookie required.
+    const res = await SELF.fetch(`${ORIGIN}/api/events/${event.slug}/judging/leaderboard`);
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    for (const j of [a, b, c]) {
+      expect(text).not.toContain(j.person.name);
+      expect(text).not.toContain(j.person.id);
+    }
+
+    const body = JSON.parse(text) as LeaderboardResponse;
+    expect(body.projects.map((p) => p.teamName)).toEqual(["Team High", "Team Low"]);
+    expect(body.projects[0]).toMatchObject({
+      projectName: "Team High app",
+      liveUrl: "https://example.com",
+      average: 80,
+      judgeCount: 3,
+    });
+    expect(body.projects[0]!.reviews.map((r) => r.label)).toEqual(["Judge A", "Judge B", "Judge C"]);
+    expect(body.projects[0]!.reviews.map((r) => r.notes).sort()).toEqual([
+      "Great Novac webhook verification.",
+      "Smooth demo and clear campus value.",
+      "Solid build overall.",
+    ]);
+    expect(body.projects[1]!.reviews.map((r) => r.label)).toEqual(["Judge A"]);
   });
 });

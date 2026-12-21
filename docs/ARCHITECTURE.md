@@ -68,6 +68,7 @@ Permissions are listed once in `src/shared/access.ts`. Roles are rows in `user_r
 - **2026-12-17** Judging is built in the app. Each event stores its rubric (`events.rubric`, criteria with a max and the Strong to Weak bands) so the next hackathon can score differently. One row per judge per project (`scores`), half points allowed. A project's final score is the average of the judges who scored it, not of all judges. Judging opens when submissions close and organizers close it by hand (`events.judging_closed_at`). The organizers' own test team is marked `teams.is_demo` and left out. The Google Sheet stays as a backup for this event.
 - **2026-12-17** Organizers screen projects out of judging (`submissions.screened_out_at`) from the Teams tab; the admin teams list carries each final project's judging state (removed, number of scores). Judges see and score every final project that isn't screened out; the score write checks it too. A project a judge has scored can't be screened out, checked in the same statement, so a score and a removal at the same moment can't both win.
 - **2026-12-17** Judges' list follows `submissions.judging_order` (set by organizers, null last, then team name), so related projects are judged back to back.
+- **2026-12-21** Ranking ties are broken by the middle judge score (median of the totals), then team name, in one shared `compareRanked`; `placesOf` gives a shared place only when the average and the middle score are both equal. Scores are never edited to break a tie.
 
 ## Known gaps
 

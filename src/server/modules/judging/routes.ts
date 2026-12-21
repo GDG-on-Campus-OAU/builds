@@ -6,8 +6,8 @@ import type { AppEnv } from "../../env";
 import { fail } from "../../lib/http";
 import { logEvent } from "../../lib/log";
 import { clientIp, requirePermission } from "../access/middleware";
-import { eventForRequest, eventScope } from "../events/routes";
-import { judgeView, resultsView, saveScore, setJudgingClosed, setScreenedOut, type ScoreRefusal } from "./service";
+import { eventForRequest, eventScope, visibleEventForRequest } from "../events/routes";
+import { judgeView, leaderboardView, resultsView, saveScore, setJudgingClosed, setScreenedOut, type ScoreRefusal } from "./service";
 
 /** Mounted at /api/events/:slug/judging. Judges score; organizers read results and close judging. */
 export const judgingRoutes = new Hono<AppEnv>();
@@ -46,6 +46,13 @@ judgingRoutes.put("/:submissionId", requirePermission("project:score", eventScop
   }
   logEvent("judging", "scored", { event: event.slug });
   return c.json({ ok: true, total: result.total, updatedAt: result.updatedAt });
+});
+
+judgingRoutes.get("/leaderboard", async (c) => {
+  const event = await visibleEventForRequest(c);
+  if (!event) return fail(c, 404, "not_found", "We couldn't find that event.");
+  c.header("Cache-Control", "public, max-age=30, stale-while-revalidate=60");
+  return c.json({ ok: true, ...(await leaderboardView(getDb(c.env), event, Date.now())) });
 });
 
 judgingRoutes.get("/results", requirePermission("judging:results", eventScope), async (c) => {

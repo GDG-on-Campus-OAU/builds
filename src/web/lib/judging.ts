@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { JudgingResponse, MyScore, ResultsResponse } from "../../shared/judging";
+import type { JudgingResponse, LeaderboardResponse, MyScore, ResultsResponse } from "../../shared/judging";
 import { api, ApiError } from "./api";
 
 const base = (slug: string) => `/events/${encodeURIComponent(slug)}/judging`;
@@ -36,6 +36,16 @@ export function useSaveScore(slug: string) {
     onError: (err) => {
       if (err instanceof ApiError && (err.status === 404 || err.status === 409)) void client.invalidateQueries({ queryKey: ["judging", slug] });
     },
+  });
+}
+
+/** Public read-only leaderboard with anonymized judge reviews (Judge A, B, C...). */
+export function useLeaderboard(slug: string, enabled = true) {
+  return useQuery({
+    queryKey: ["leaderboard", slug],
+    enabled: enabled && slug !== "",
+    queryFn: () => api<LeaderboardResponse>(`${base(slug)}/leaderboard`),
+    retry: noAuthRetry,
   });
 }
 
