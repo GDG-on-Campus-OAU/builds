@@ -37,6 +37,8 @@ export const submissions = sqliteTable(
     judgingOrder: integer("judging_order"),
     /** One word organizers give a project for the judges' list, such as "Housing". */
     judgingTopic: text("judging_topic"),
+    /** A note organizers attach to a project, shown in red on the public leaderboard. Set by organizers only. */
+    organizerNote: text("organizer_note"),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().default(now),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().default(now),
   },

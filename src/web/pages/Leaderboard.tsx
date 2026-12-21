@@ -220,6 +220,12 @@ function ProjectCard({
         </div>
       </div>
 
+      {row.organizerNote ? (
+        <p className="border-t-2 border-ink bg-bad-bg px-3.5 py-2.5 text-xs font-medium text-bad sm:px-5 sm:text-sm">
+          <b>Organizers&apos; note:</b> {row.organizerNote}
+        </p>
+      ) : null}
+
       {isOpen ? (
         <div className="border-t-2 border-ink">
           <JudgeAccordion reviews={row.reviews} rubric={rubric} max={max} />

@@ -69,6 +69,7 @@ Permissions are listed once in `src/shared/access.ts`. Roles are rows in `user_r
 - **2026-12-17** Organizers screen projects out of judging (`submissions.screened_out_at`) from the Teams tab; the admin teams list carries each final project's judging state (removed, number of scores). Judges see and score every final project that isn't screened out; the score write checks it too. A project a judge has scored can't be screened out, checked in the same statement, so a score and a removal at the same moment can't both win.
 - **2026-12-17** Judges' list follows `submissions.judging_order` (set by organizers, null last, then team name), so related projects are judged back to back.
 - **2026-12-21** Ranking ties are broken by the middle judge score (median of the totals), then team name, in one shared `compareRanked`; `placesOf` gives a shared place only when the average and the middle score are both equal. Scores are never edited to break a tie.
+- **2026-12-21** `submissions.organizer_note`: a note organizers attach to a project, shown in red on the public leaderboard and labelled as theirs, so an organizer remark is never passed off as a judge review. No UI to edit it yet; organizers set it in the database.
 
 ## Known gaps
 

@@ -409,4 +409,18 @@ describe("judging", () => {
     ]);
     expect(body.projects[1]!.reviews.map((r) => r.label)).toEqual(["Judge A"]);
   });
+
+  it("shows an organizers' note on the public leaderboard only for the project it is set on", async () => {
+    const event = await judgingEvent();
+    const j = await judge(event);
+    const noted = await project(event, "Team Noted");
+    const plain = await project(event, "Team Plain");
+    await score(event, j.cookie, noted, marks(40, 15, 15, 8), "ok");
+    await score(event, j.cookie, plain, marks(30, 10, 10, 5), "ok");
+    await db().update(submissions).set({ organizerNote: "Escrow is a database status only." }).where(eq(submissions.id, noted));
+
+    const body = (await (await SELF.fetch(`${ORIGIN}/api/events/${event.slug}/judging/leaderboard`)).json()) as LeaderboardResponse;
+    const byTeam = Object.fromEntries(body.projects.map((p) => [p.teamName, p.organizerNote]));
+    expect(byTeam).toEqual({ "Team Noted": "Escrow is a database status only.", "Team Plain": null });
+  });
 });
