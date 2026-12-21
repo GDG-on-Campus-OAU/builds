@@ -362,7 +362,8 @@ export function Leaderboard() {
               <div>
                 <h2 className="text-xl font-bold tracking-tight sm:text-2xl">All projects</h2>
                 <p className="mt-0.5 text-sm text-ink-muted">
-                  Tap a project to open judge comments (Judge A, B, C…).
+                  Tap a project to open judge comments (Judge A, B, C…). Equal averages are split by the middle
+                  judge&apos;s score.
                 </p>
               </div>
 
